@@ -2,8 +2,8 @@
   {
     "id": "phase-01-sdk-spike",
     "title": "Spike FR-00 trên Lightroom Classic thật",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-25: spike.md D1–D10 + guard đo trên LrC 13.0.1 (catalog thử). Guard GO, D1 GO (add_light P1), D2 t_eval p95 1,61 s, D3 GO ở Develop, D4 Codex GO (Gemini không dùng), D5 +1 bước/lần ghi, D6 GO, D7 nhiễu 0, D8 10/10, D9 bảng 53 key, D10 GO có điều kiện.",
     "user_visible_behavior": "spike.md có bảng D1–D10 với số đo và quyết định GO/NO-GO (add_light P1/P2, ngân sách render Library vs Develop, đường hoàn tác, ảnh hay đường dẫn cho từng client, mask kind nào P1, bảng step/mặc định/PV); plugin từ chối ghi khi catalog không nằm trong allowlist.",
     "verification_command": "git log --oneline -1 && git check-ignore spike/out && python spike/run_spike.py guard (catalog khác → CATALOG_NOT_ALLOWED, settings không đổi) && spike.md có đủ D1–D10, mỗi dòng có số đo + GO/NO-GO; D2 ≥ 20 lần mỗi cỡ ở Library và Develop; D9 có step, mặc định, PV, findPhotoByUuid; D2 có t_eval_p95 + finalize_p95, Library = Loupe; D10 ghi hành vi client thứ hai; D1 d2 có diff sau vòng JSON qua run_spike.py; spike.md ghi catalog_path của ping cho từng thí nghiệm",
     "notes": "Covers stories: US3, US4, US5, US6, US7 (gián tiếp US1). Người dùng: GPU bật, tắt XMP auto-write, tải model AI mask, ảnh RAW có Sky mask + radial vẽ tay cho D3, restart LR (không Reload) sau mỗi lần sửa plugin, một ảnh được chọn, không chạm LR khi script chạy, đóng hộp thoại. Phase 04 chỉ chờ D3/D8/D9/D10; D1/D6 chỉ chặn phase 08. Thiếu findPhotoByUuid → dừng, báo người dùng (không có dự phòng).",
