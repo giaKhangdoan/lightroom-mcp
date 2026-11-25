@@ -288,8 +288,18 @@ def gradient_probe(bridge, shape, label):
             "MaskValue": 1,
             "MaskBlendMode": 0,
         }
+    # Fields every real Lightroom mask entry carries (seen in the D3 dump).
+    component.update({
+        "MaskID": str(uuid.uuid4()).upper(),
+        "MaskSyncID": uuid.uuid4().hex.upper(),
+        "MaskName": "Spike " + shape,
+        "MaskActive": True,
+        "MaskInverted": False,
+    })
     correction = {
         "What": "Correction",
+        "CorrectionID": str(uuid.uuid4()).upper(),
+        "CorrectionSyncID": uuid.uuid4().hex.upper(),
         "CorrectionName": "Spike gradient",
         "CorrectionActive": True,
         "CorrectionAmount": 1,

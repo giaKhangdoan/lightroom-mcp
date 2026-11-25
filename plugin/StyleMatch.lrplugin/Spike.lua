@@ -56,12 +56,24 @@ local function equal(left, right)
     return true
 end
 
+-- Lightroom rejects tables carrying a metatable ("Assertion failed: packed"); Json.decode marks arrays with one.
+local function plain(value)
+    if type(value) ~= 'table' then
+        return value
+    end
+    local copy = {}
+    for key, item in pairs(value) do
+        copy[key] = plain(item)
+    end
+    return copy
+end
+
 local function apply(settings, observeRounding, observeKey)
     local catalog, photo = selected()
     local start = date.currentTime()
     local previous = photo:getDevelopSettings()
     catalog:withWriteAccessDo('Style Match spike', function()
-        photo:applyDevelopSettings(settings, 'Style Match spike')
+        photo:applyDevelopSettings(plain(settings), 'Style Match spike')
     end, { timeout = 5 })
     local actual, matched, changed
     local polls = observeRounding and 10 or 80
