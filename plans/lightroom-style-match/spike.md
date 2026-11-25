@@ -32,7 +32,7 @@ crop nằm trong hệ tọa độ ảnh gốc; đây là giả thuyết chính p
 |---|---|---|---|
 | Guard | Catalog thử `E:\lr-test\StyleMatchTest\StyleMatchTest.lrcat`: apply chạy (16–40 ms, `Exposure2012` +0.37 đọc lại khớp). Catalog `E:\lr-test\Khac\Khac.lrcat`: `CATALOG_NOT_ALLOWED`. LrC 13.0.1 (build 202310121438). Ghi chú cho D9: ProcessVersion hiện tại = "15.4"; JPEG có sẵn `IncrementalTemperature/Tint` = 0; RAW có `Temperature`/`Tint` (5000/18 khi As Shot) và key `Look`. | GO | 04 (guard giữ nguyên) |
 | D1 | chưa đo | chưa đo | chưa đo |
-| D2 | chưa đo | chưa đo | chưa đo |
+| D2 | RAW 24 MP (CR2), GPU bật, XMP auto-write **tắt**. Export 512: Library median 1016 / p95 1095 ms; Develop median 1035 / p95 1066 ms. Export 1024 ≈ như 512 (median 1021–1037 ms) → thời gian bị chặn bởi bước chờ nội bộ ~0,5 s của `waitForRender` (mẫu dồn về 500 hoặc 1000 ms). apply 12 key: median 274 / p95 330 ms; apply 25 key: median 1164 / p95 1396 ms. **t_eval** (apply + readback + export 512 + analyze): Library median 1430 / p95 1603 ms; Develop median 1446 / p95 1606 ms → Develop **không** chậm hơn Library. `finalize_p95` không có số đo riêng; lấy p95 apply 25 key = 1,40 s làm ước lượng. Dùng lại export session: trả về file cũ ngay (0 ms), **không render lại** → không dùng được. | GO: t_eval p95 = 1,61 s → `n_free` = 8, `time_budget_s` giữ 45 s (≈ 24 lần đánh giá ≥ 22). Không cần `switch_module` sang Library. | 03 (n_free 8, t_eval 1,61 s), 06/07 (`t_eval_p95`=1.61, `finalize_p95`≈1.40), 05 (view/compare dùng 1024, cùng giá) |
 | D3 | chưa đo | chưa đo | chưa đo |
 | D4 | chưa đo | chưa đo | chưa đo |
 | D5 | chưa đo | chưa đo | chưa đo |
