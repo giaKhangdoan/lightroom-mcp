@@ -4,7 +4,7 @@
 
 ## Objective
 
-Đo một lần cho Process Version hiện tại: mỗi slider ít tương tác (HSL, Color Grading, điểm đen curve, Vibrance, Saturation) đổi 1 đơn vị thì dấu vân tay đổi bao nhiêu, và tâm thật của 8 dải HSL. Lưu `calibration/gains-pv6.json` để `match.py` Bước 1 dùng (ghi đè spec #5). Đồng thời đo nhiễu render bằng dấu vân tay thật và chạy lại T5 ở mức nhiễu đó.
+Đo một lần cho Process Version hiện tại: mỗi slider trong phạm vi A (Temp/Tint, Color Grading 3 vùng + Balance + Blending) đổi 1 đơn vị thì dấu vân tay đổi bao nhiêu, và tâm thật của 8 dải HSL. Lưu `calibration/gains-pv6.json` để `match.py` Bước 1 dùng (ghi đè spec #5). Đồng thời đo nhiễu render bằng dấu vân tay thật và chạy lại T5 ở mức nhiễu đó.
 
 ## Stories covered
 
@@ -45,7 +45,7 @@ Phase 03 (`calibrate.py`), phase 05 (`bridge.py`).
 
 ## Acceptance criteria
 
-- [ ] `gains-pv6.json` có hệ số cho ≥ 30 slider, `band_centres` 8 dải, `noise`, `process_version`, ngày đo, và số D2 `t_eval_p95`, `finalize_p95` (chép từ `spike.md`) để phase 07 dùng.
+- [ ] `gains-pv6.json` có hệ số cho mọi slider phạm vi A (Temp/Tint, ColorGrade 3 vùng hue/sat, Balance, Blending), `noise`, `process_version`, ngày đo, và số D2 `t_eval_p95`, `finalize_p95` (chép từ `spike.md`) để phase 07 dùng.
 - [ ] Chạy calibration hai lần → hệ số mỗi slider lệch ≤ 10% giữa hai lần, **hoặc** lệch tuyệt đối ≤ 0.02 ΔE/đơn vị slider với hệ số gần 0 (sàn tuyệt đối, để slider hầu như không tác động không làm trượt tiêu chí).
 - [ ] Bảng chuyển giao 6 slider × 2 ảnh ghi trong JSON (`transfer`), kèm quyết định theo nhánh trên.
 - [ ] `noise` có giá trị cho mọi thành phần, đo từ ≥ 10 cặp render trực tiếp.

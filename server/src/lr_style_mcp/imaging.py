@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+import io
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
+
+
+LOW_CONFIDENCE_WARNING = "LOW_CONFIDENCE: image long edge is below 256 pixels"
+_CRS_ATTRIBUTE = re.compile(rb'crs:([A-Za-z_][\w.-]*)\s*=\s*([\"\'])(.*?)\2', re.DOTALL)
+_CRS_ELEMENT = re.compile(rb"<crs:([A-Za-z_][\w.-]*)\b[^>]*>(.*?)</crs:\1\s*>", re.DOTALL)
+_CRS_NESTED = re.compile(rb"<crs:(Look|Parameters)\b[^>]*>.*?</crs:\1\s*>", re.DOTALL)
+
+
+@dataclass(frozen=True)
+class ImageData:
+    rgb: np.ndarray
+    grayscale: bool
+    warnings: tuple[str, ...]
+    source_size: tuple[int, int]
+
+
+class ReferenceImageError(ValueError):
+    def __init__(self, code: str, path: str | Path):
+        self.code = code
+        self.path = str(path)
+        super().__init__(f"{code}: {self.path}")
+
+
+def _as_srgb(image: Image.Image) -> tuple[Image.Image, bool]:
+    profile = image.info.get("icc_profile")
+    source = image.convert("RGBA" if image.mode == "PA" else "RGB") if image.mode in ("P", "PA") else image
+    if profile:
+        try:
+            src_profile = ImageCms.ImageCmsProfile(io.BytesIO(profile))
+            dst_profile = ImageCms.createProfile("sRGB")
+            return ImageCms.profileToProfile(source, src_profile, dst_profile, outputMode="RGB"), False
+        except (ImageCms.PyCMSError, OSError):
+            return source.convert("RGB"), True
+    return source.convert("RGB"), False
+
+
+def load_image(path: str | Path) -> ImageData:
+    image_path = Path(path)
+    if not image_path.exists():
+        raise ReferenceImageError("REF_NOT_FOUND", path)
+    if image_path.is_dir():
+        raise ReferenceImageError("REF_IS_DIRECTORY", path)
+
+    icc_warning = False
+    float_warning = False
+    try:
+        with Image.open(image_path) as opened:
+            source_size = opened.size
+            was_gray = opened.mode in ("1", "L", "I", "I;16", "I;16B", "I;16L", "F")
+            transposed = ImageOps.exif_transpose(opened)
+            if transposed.mode in ("I", "I;16", "I;16B", "I;16L", "F"):
+                gray = np.asarray(transposed, dtype=np.float32)
+                maximum = float(np.max(gray)) if gray.size else 0.0
+                divisor = 1.0 if transposed.mode == "F" else 65535.0
+                float_warning = transposed.mode == "F" and (maximum > 1 or bool(np.any(gray < 0)))
+                gray8 = Image.fromarray(np.rint(np.clip(gray / divisor, 0, 1) * 255).astype(np.uint8), "L")
+                if transposed.info.get("icc_profile"):
+                    gray8.info["icc_profile"] = transposed.info["icc_profile"]
+                rgb_image, icc_warning = _as_srgb(gray8)
+            else:
+                rgb_image, icc_warning = _as_srgb(transposed)
+            width, height = rgb_image.size
+            long_edge = max(width, height)
+            if long_edge > 512:
+                scale = 512 / long_edge
+                new_size = (max(1, round(width * scale)), max(1, round(height * scale)))
+                rgb_image = rgb_image.resize(new_size, Image.Resampling.LANCZOS)
+            rgb = np.asarray(rgb_image, dtype=np.float32) / 255.0
+    except (UnidentifiedImageError, OSError, ValueError, ImageCms.PyCMSError, Image.DecompressionBombError) as exc:
+        raise ReferenceImageError("REF_NOT_IMAGE", path) from exc
+
+    lab = srgb_to_lab(rgb)
+    grayscale = was_gray or is_grayscale(lab)
+    warnings = []
+    if max(source_size) < 256:
+        warnings.append(LOW_CONFIDENCE_WARNING)
+    if icc_warning:
+        warnings.append("ICC_CONVERSION_FAILED: used Pillow RGB conversion")
+    if float_warning:
+        warnings.append("FLOAT_RANGE_CLIPPED: grayscale values clipped to [0,1]")
+    return ImageData(rgb=rgb, grayscale=grayscale, warnings=tuple(warnings), source_size=source_size)
+
+
+def is_grayscale(lab: np.ndarray) -> bool:
+    return float(np.percentile(np.hypot(lab[..., 1], lab[..., 2]), 99)) < 2
+
+
+def srgb_to_lab(srgb: np.ndarray) -> np.ndarray:
+    rgb = np.asarray(srgb, dtype=np.float32)
+    linear = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    xyz = linear @ np.array(
+        [[0.4124564, 0.3575761, 0.1804375],
+         [0.2126729, 0.7151522, 0.0721750],
+         [0.0193339, 0.1191920, 0.9503041]],
+        dtype=np.float32,
+    ).T
+    xyz /= np.array([0.95047, 1.0, 1.08883], dtype=np.float32)
+    f = np.where(xyz > 0.0088564517, np.cbrt(xyz), 7.787037 * xyz + np.float32(16 / 116))
+    x, y, z = f[..., 0], f[..., 1], f[..., 2]
+    return np.stack((116 * y - 16, 500 * (x - y), 200 * (y - z)), axis=-1)
+
+
+def read_crs_xmp(path: str | Path) -> dict[str, str]:
+    result: dict[str, str] = {}
+    try:
+        raw = Path(path).read_bytes()
+    except OSError:
+        return result
+    raw = _CRS_NESTED.sub(b"", raw)
+    for match in _CRS_ATTRIBUTE.finditer(raw):
+        name = match.group(1).decode("ascii")
+        if name not in {"Look", "Parameters"}:
+            result.setdefault("crs:" + name, match.group(3).decode("utf-8", "replace"))
+    for match in _CRS_ELEMENT.finditer(raw):
+        name = match.group(1).decode("ascii")
+        if name not in {"Look", "Parameters"}:
+            result.setdefault("crs:" + name, match.group(2).decode("utf-8", "replace").strip())
+    return result

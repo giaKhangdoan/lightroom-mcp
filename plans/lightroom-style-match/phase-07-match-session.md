@@ -80,7 +80,7 @@ Phase 03, 05, 06.
 - [ ] `time_budget_s=5` hoặc `200` → `INVALID_ARGUMENT`, 0 lệnh `set`.
 - [ ] `mask_set` (hoặc `lr_set_settings`) gọi khi `match_style` đang chạy → `BUSY` (#24).
 - [ ] Sau mỗi lần đánh giá, file phiên trên đĩa có `last_written_settings` bằng readback của lần đó.
-- [ ] Báo cáo luôn có tông vùng sáng (a\*, b\* bin 75+90) của mẫu và kết quả, kèm độ tin cậy (#12); ảnh PV cũ → `OLD_PROCESS_VERSION`, 0 lệnh `set` (#17).
+- [ ] Báo cáo luôn có tông vùng sáng (a\*, b\* bin 75; bin 90 chỉ báo kèm độ tin cậy, theo quyết định T1) của mẫu và kết quả, kèm độ tin cậy (#12); ảnh PV cũ → `OLD_PROCESS_VERSION`, 0 lệnh `set` (#17).
 - [ ] T4 chạy lại qua fake plugin + `match_style` thật, với `LRSM_GAINS=server/tests/data/gains-toy.json` (biến môi trường duy nhất để đổi file hệ số; mặc định `calibration/gains-pv6.json`): b\* vùng sáng ±3; median L đổi ≤ 5 với `keep`.
 
 `pytest server/tests/test_session.py -m lr -q` (LR thật, catalog thử):

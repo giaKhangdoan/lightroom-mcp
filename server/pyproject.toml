@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lr-style-mcp"
+version = "0.1.0"
+description = "Lightroom style matching fingerprint and test harness"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy",
+  "scipy",
+  "Pillow",
+  "DFO-LS>=1.6",
+  "mcp>=2.3,<3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+addopts = "-m 'not report'"
+markers = [
+  "lr: requires Lightroom Classic",
+  "slow: performance-sensitive acceptance check",
+  "report: optional diagnostic reports",
+]

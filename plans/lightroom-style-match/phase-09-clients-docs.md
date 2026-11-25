@@ -26,7 +26,7 @@ US3, US7.
    - prompt MCP `style_match_workflow`;
    - `instructions` của `MCPServer`;
    - mô tả tool `match_style` và `compare` (Codex có thể không hiện prompt).
-   Nội dung: `compare` → AI chọn `brightness` → `match_style` → `compare` → AI quyết định mask/vệt sáng → `mask_*` / `add_light` → `compare` → lặp; nhắc `revert_last` nếu người dùng không thích; **chỉ gọi `revert_last(confirm=true)` sau khi người dùng đồng ý rõ ràng**; nêu tool nào `UNSUPPORTED` theo spike để AI không thử.
+   Nội dung: `compare` → AI chọn `brightness` → `match_style` (máy khớp tông màu/grading; áp `crs:` nếu có) → `compare` → **AI đọc `hints` + nhìn ảnh, đề xuất tông/bão hoà/fade/HSL qua `lr_set_settings`** (phạm vi A) → `compare` → AI quyết định mask/vệt sáng → `mask_*` / `add_light` → `compare` → lặp; nhắc `revert_last` nếu người dùng không thích; **chỉ gọi `revert_last(confirm=true)` sau khi người dùng đồng ý rõ ràng**; nêu tool nào `UNSUPPORTED` theo spike để AI không thử.
 2. `README.md` (tiếng Việt, ngắn):
    - Cài plugin (Plug-in Manager → Add → `plugin/StyleMatch.lrplugin`; sau khi cập nhật plugin thì thoát/mở lại LR), tạo venv + `pip install -e server`, chạy calibration một lần.
    - **Sao lưu catalog trước lần dùng đầu trên catalog thật**; thêm catalog vào `%APPDATA%\lr-style-mcp\allowed_catalogs.json` (mặc định chỉ catalog thử).

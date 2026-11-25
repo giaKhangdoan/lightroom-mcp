@@ -12,8 +12,8 @@
   {
     "id": "phase-02-fingerprint-harness",
     "title": "Dấu vân tay phong cách + harness tổng hợp",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-25: pytest server/tests -q → 22 passed, 2 deselected (report) ~35-46 s; T1 L45–L75 0.511/0.745 Δab; T2 tint per-pair 0.259/0.061/0.212; code-reviewer APPROVED 9.55. Scope A + accuracy floor ~1.25 Δab/bin in plan.md.",
     "user_visible_behavior": "analyze đo đúng tông màu do chỉnh (không bị ánh sáng/nội dung cảnh chi phối); đọc được mọi loại file ảnh mẫu, kể cả đường dẫn tiếng Việt.",
     "verification_command": "pytest server/tests/test_imaging.py server/tests/test_fingerprint.py -q (T1 ≤ 1.0 Δab, T2, #9/#10/#13/#14/#27, XMP crs) xanh < 60 s",
     "notes": "Covers stories: US2 (nền US1, US3). Pin DFO-LS>=1.6, mcp>=2.3,<3.",
@@ -54,7 +54,7 @@
     "title": "Calibration slider trên Lightroom thật",
     "status": "not_started",
     "evidence": "",
-    "user_visible_behavior": "calibration/gains-pv6.json có hệ số ≥ 30 slider, tâm 8 dải HSL, nhiễu render đo trực tiếp; match báo NOT_CALIBRATED nếu thiếu. JSON cũng chứa t_eval_p95, finalize_p95 của D2.",
+    "user_visible_behavior": "calibration/gains-pv6.json có hệ số cho slider phạm vi A (Temp/Tint, Color Grading), nhiễu render đo trực tiếp; match báo NOT_CALIBRATED nếu thiếu. JSON cũng chứa t_eval_p95, finalize_p95 của D2.",
     "verification_command": "python -m lr_style_mcp.calibrate --backend lr --out calibration/gains-pv6.json (hai lần: lệch ≤ 10% hoặc ≤ 0.02 ΔE/đơn vị; ≤ 5 phút; chart khôi phục 100%) && LRSM_NOISE=calibration/gains-pv6.json pytest server/tests/test_match.py -k T5 -q",
     "notes": "Covers stories: US1, US2. Người dùng: chọn đúng chart, không chạm LR khi chạy, đóng hộp thoại, GPU bật.",
     "priority": "P1"

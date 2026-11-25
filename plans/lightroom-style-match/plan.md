@@ -164,7 +164,7 @@ MEDIUM/LOW cũng được gắn vào phase khi rẻ: #22, #23, #30, #33 (05); #2
 ## Không làm (ponytail)
 
 - Không fork Automaat (người dùng quyết định), không TypeScript, không HTTP transport.
-- Không grey-pixel (Grayness Index) trừ khi mean-shift trượt T1 trên harness; khi đó A/B trong phase 02.
+- Grey-pixel (Grayness Index) thay mean-shift: A/B phase 02 trên harness trung thực, grey-pixel thắng (1.24/2.17 Δab so với 3.17/3.76).
 - Không T6 (FiveK) — tuỳ chọn, bỏ.
 - Không tool nào ngoài danh sách FR-04/FR-09/FR-10/FR-11 (thêm duy nhất prompt FR-12).
 - Không biến môi trường đổi cổng, không heartbeat khi rảnh, không timeout Gemini tuỳ chỉnh.
@@ -225,3 +225,31 @@ MEDIUM/LOW cũng được gắn vào phase khi rẻ: #22, #23, #30, #33 (05); #2
 - `t_eval` p95 > 3 s → **nới `time_budget_s` mặc định lên 90 s**, không dừng để hỏi.
 - Snapshot không khôi phục mask 100% → **chấp nhận hoàn tác mask `partial`** (toàn ảnh 100%, xoá mask do tool tạo, không đụng mask của người dùng).
 - Bộ 10 cặp test: **người dùng chuẩn bị sau**, trước phase 10. Phase 02–03 chỉ dùng ảnh tổng hợp.
+
+## Quyết định T1 (người dùng, 2026-11-25)
+
+Trên harness trung thực (miếng xám 3.23%), grey-pixel đạt ≤ 0.9 Δab ở L45–L75 cho cả cast do chỉnh và do WB, nhưng sai 2–5 Δab ở L15/L30 và 5.35 Δab ở L90 với cast WB. Người dùng chọn **phương án A**:
+- T1 chỉ yêu cầu ≤ 1.0 Δab trên bin hợp lệ L45/L60/L75.
+- L15/L30/L90 vẫn đo nhưng có trọng số thấp trong khoảng cách.
+- "Tông vùng sáng" trong báo cáo và tiêu chí cặp "nắng vàng" dùng bin L75. L90 chỉ báo kèm độ tin cậy.
+
+## Quyết định phạm vi A (người dùng, 2026-11-25)
+
+**Bằng chứng (phase 02, harness trung thực, trọng số Q5):**
+- T2 trên 6 kiểu chỉnh vừa phải: tông, bão hoà, fade, HSL và trộn đều có tỉ lệ 2,5–31, trung bình 8,1 (yêu cầu < 0,5). Đặc trưng tông, chroma và HSL tuyệt đối bị **nội dung cảnh** chi phối. Đo tương đối theo cảnh chỉ cải thiện trục tương phản.
+- Tông màu trung tính (grey-pixel, bin L45–L75) đạt T1: 0,51 Δab (grade) và 0,75 Δab (WB).
+- Ảnh **không có bề mặt trung tính**: một số bin vẫn hợp lệ nhưng sai 21–27 Δab. Guard không phát hiện được.
+
+**Phạm vi mới:**
+1. **Máy tự khớp (optimizer):** chỉ phần tông màu theo vùng sáng, tức Temp/Tint và Color Grading (3 vùng hue/sat + Balance + Blending). Exposure chỉ khi `brightness="match"`. Residual của optimizer chỉ gồm tint theo bin (+ median L khi `match`).
+2. **Tông, bão hoà, fade, HSL:**
+   - (a) Nếu ảnh mẫu có XMP `crs:` thì áp các key đó (Bước 0b, vẫn trong trần ≤ 25 slider).
+   - (b) Nếu không có, **không tự kéo**. `analyze`, `compare` và báo cáo `match_style` trả `hints`: chênh lệch từng trục, ghi rõ "phụ thuộc nội dung, chỉ để AI tham khảo". AI nhìn ảnh rồi đề xuất qua `lr_set_settings`.
+3. **Ảnh không có bề mặt trung tính:** giới hạn đã biết. Fingerprint báo `neutral_support` theo bin. Test "không có ô trung tính" chỉ **ghi số đo, không assert**. README nêu giới hạn này, và AI dùng `compare` để phát hiện ám sai.
+4. Calibration (phase 06) chỉ cần hệ số Temp/Tint và Color Grading, không cần HSL, curve hay band centres.
+
+**Giới hạn độ chính xác (review phase 02, 2026-11-25):** cùng một kiểu chỉnh trên hai cảnh khác nhau vẫn để lại khoảng cách tint ≈ 3,5, tức khoảng **1,25 Δab sai lệch mỗi bin**. Vì vậy chênh lệch kiểu chỉnh dưới khoảng **2,5 Δab/bin** không tách được khỏi khác biệt nội dung. Điều này gồm cả grading vừa phải chỉ ở một vùng (shadow, midtone hoặc highlight); riêng shadow còn yếu hơn do trọng số 0,3. Đo được: shadow-only teal 20 so với 0 cho tỉ lệ 1,13; highlight-only warm 20 so với 0 cho 0,74; WB +10 so với +25 cho 0,51.
+
+Hệ quả:
+- Phase 03 khớp Color Grading theo vùng chỉ chính xác tới mức sàn này. T3/T4 không được kỳ vọng tốt hơn.
+- Chênh lệch nhỏ hơn mức sàn để AI tinh chỉnh bằng mắt qua `compare`.

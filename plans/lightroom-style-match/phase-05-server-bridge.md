@@ -27,7 +27,7 @@ US3 (`compare`, `view_current`), nền cho US1/US4/US6.
    - `lr_status`: kết nối được không, phiên bản LR/plugin, `catalog_path` + được phép ghi không, ảnh đang chọn, trạng thái phiên gần nhất (phase 07 điền). Không nối được → lỗi `LR_NOT_CONNECTED` + hướng dẫn mở LR/bật plugin (#22).
    - `lr_get_settings`, `lr_set_settings`: `lr_set_settings` gọi `bridge.set_settings` (làm tròn ở đó); từ chối `MaskGroupBasedCorrections` và key không có trong bảng ngay ở server (`UNKNOWN_KEY`).
    - **Process Version cũ** = `process_version` không nằm trong danh sách PV chấp nhận của D9 (trường `accepted_pv` của `keys.json`) → `OLD_PROCESS_VERSION` + đề nghị nâng cấp, không tự đổi, không ghi (#17). Trạng thái hiện tại luôn lấy từ `readback`, không từ thứ đã gửi (#5).
-   - `analyze_image(path)`, `analyze_current()`: dấu vân tay dạng JSON đọc được (tông tối/giữa/sáng, fade, trần, dải HSL, chroma, median L, cảnh báo).
+   - `analyze_image(path)`, `analyze_current()`: dấu vân tay dạng JSON đọc được (tông tối/giữa/sáng kèm `neutral_support`, median L, cảnh báo) + `hints` (fade, trần, tương phản, chroma, dải HSL: chênh lệch so với mẫu, ghi rõ "phụ thuộc nội dung, chỉ để AI tham khảo"; theo quyết định phạm vi A).
    - `view_current()`: render 1024 → JPEG ≤ 1024 px, q≈0.8 → `Image(data, format="jpeg")`.
    - `compare(reference_path)`: ghép (mẫu | hiện tại) cùng chiều cao, cạnh dài ảnh ghép ≤ 1024 px, kèm JSON chênh lệch từng thành phần.
    - Dọn file tạm cũ hơn 1 giờ trong `%TEMP%\lr-style-mcp\` lúc khởi động (#30); xoá preview sau mỗi tool.

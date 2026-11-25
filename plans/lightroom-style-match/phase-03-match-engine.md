@@ -21,9 +21,10 @@ US1, US2.
    - `keys` = bảng key (min, max, step, mặc định, họ RAW/non-RAW). Phase này dùng `server/tests/data/keys-toy.json` dựng từ các dải trong `research-sdk.md` Q2; phase 07 truyền bảng `ping` trả về. Biên, làm tròn và mặc định đều lấy từ `keys`, không hằng trong `match.py`.
    - `t_eval` do caller tính (phase 07: max(D2 p95, `t_eval` lớn nhất đã thấy trong phiên)). `gains-toy.json` có `t_eval_p95`, `finalize_p95` mặc định giả cho test.
    - **Bước 0b:** nếu có `crs` từ ảnh mẫu → HSL, ColorGrade\*, SplitToning\*, ToneCurvePV2012\*, Vibrance, Saturation trở thành **ứng viên** Bước 1, đi qua cùng bộ lọc, xếp hạng và trần như slider Bước 1 (không được áp hết vô điều kiện).
-   - **Bước 1 (công thức, thứ tự cố định WB → tông → grading → HSL):**
+   - **Phạm vi (quyết định A, plan.md):** optimizer chỉ chạm Temp/Tint, Color Grading (3 vùng hue/sat + Balance + Blending), và Exposure khi `brightness="match"`. Tông, bão hoà, fade và HSL chỉ đổi qua Bước 0b (`crs:` của ảnh mẫu). Nếu không có `crs:` thì giữ nguyên, và báo cáo kèm `hints` cho AI. Các mục Bước 1/Bước 2 dưới đây áp dụng trong phạm vi này; slider ngoài phạm vi bị bỏ qua.
+   - **Bước 1 (công thức, thứ tự cố định WB → grading):**
      - Temp/Tint: hệ số lấy từ **một probe trong phiên** (một lần `evaluate`, tính vào ngân sách), áp lên chênh tông bin giữa (45+60).
-     - Điểm đen curve từ chênh fade; Color Grading 3 vùng từ chênh tông nhóm bin (15+30 / 45+60 / 75+90) chia hệ số; HSL từng dải từ chênh hue/chroma/L chia hệ số. Dải bị loại (#14) → không đụng slider của dải đó.
+     - Điểm đen curve từ chênh fade; Color Grading 3 vùng từ chênh tông nhóm bin (15+30 / 45+60 / 75+90; bin 15/30/90 trọng số thấp theo quyết định T1) chia hệ số; HSL từng dải từ chênh hue/chroma/L chia hệ số. Dải bị loại (#14) → không đụng slider của dải đó.
      - Bỏ qua slider khi giá trị dự kiến < 5 đơn vị **hoặc** residual dải/bin dưới mức nhiễu (`noise`, mặc định ±0.5 L tương đương).
      - Xếp hạng slider Bước 1 theo độ cải thiện dự kiến; **trần** = 25 − `n_free` slider, để tổng slider tool đổi luôn ≤ 25.
      - Một lần `evaluate` cho điểm khởi tạo.
@@ -56,7 +57,8 @@ Phase 02.
 
 ## Acceptance criteria
 
-- [ ] **T3:** mẫu = cảnh A + grade G đã biết, đích = cảnh B mặc định, ngân sách tương đương 22 lần đánh giá, trên ≥ 8 cặp cảnh: khoảng cách giảm **≥ 60% trung bình**; b\* miếng xám ±3 so với mẫu ở mọi cặp; không slider nào chạm biên; ≤ 25 slider tool đổi; số lần `evaluate` ≤ 22.
+- [ ] **T3 (phạm vi A):** mẫu = cảnh A + grade G đã biết (WB cast + split-tone/grading 3 vùng), đích = cảnh B mặc định, ngân sách tương đương 22 lần đánh giá, trên ≥ 8 cặp cảnh: khoảng cách **tint** giảm **≥ 60% trung bình**; b\* miếng xám ±3 so với mẫu ở mọi cặp; không slider nào chạm biên; ≤ 25 slider tool đổi; số lần `evaluate` ≤ 22; không slider ngoài phạm vi bị đổi (trừ key `crs:`).
+- [ ] **Bước 0b phạm vi A:** ảnh mẫu có `crs:` HSL/Tone/Vibrance → các key đó được áp (trong trần 25); không có `crs:` → mọi slider tông/HSL/bão hoà giữ nguyên, báo cáo có `hints`.
 - [ ] **T4:** cặp "nắng vàng / trắng ngà vs ảnh vàng nhẹ" → b\* vùng sáng trung tính lệch ≤ ±3; cặp "tuyết / rừng tối" với `brightness="keep"` → median L đổi ≤ 5.
 - [ ] **T5:** thêm nhiễu Gaussian ±0.5 L vào mỗi render → T3 vẫn đạt (`noise` là tham số test, phase 06 chạy lại ở mức đo được).
 - [ ] **#11:** đích đã có 30 slider người dùng chỉnh sẵn → kết quả không kéo slider nào về 0 chỉ vì phạt; số slider tool đổi ≤ 25.

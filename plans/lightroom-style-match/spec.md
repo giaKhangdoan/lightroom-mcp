@@ -5,6 +5,15 @@
 
 ---
 
+## Rev 3: thu hẹp phạm vi (quyết định A, 2026-11-25)
+
+Đo trên harness trung thực cho thấy đặc trưng tông, bão hoà, fade và HSL tuyệt đối bị nội dung cảnh chi phối (T2 = 8,1). Vì vậy:
+- **Máy tự khớp** chỉ phần tông màu theo vùng sáng (Temp/Tint, Color Grading). Đây là phần đã chứng minh được: 0,51/0,75 Δab.
+- **Tông, bão hoà, fade, HSL:** lấy từ XMP `crs:` của ảnh mẫu nếu có. Nếu không có, AI nhìn `compare` và `hints` rồi đề xuất.
+- **Giới hạn đã biết:** ảnh không có bề mặt trung tính thì đo tông màu có thể sai.
+
+Chi tiết ở plan.md, mục "Quyết định phạm vi A". Các FR bên dưới đọc theo phạm vi này.
+
 ## Problem Statement
 
 Hiện nay, muốn copy phong cách màu của một ảnh trên mạng thì phải gửi ảnh cho AI rồi để nó đoán thông số. Cách này giống dưới khoảng 60%. Lý do: LLM ước lượng số từ pixel rất kém, và nó so màu trung bình nên copy luôn cả ánh sáng và nội dung cảnh, khiến ảnh bị ám màu.
@@ -149,7 +158,7 @@ Bộ test có 10 cặp (ảnh mẫu, ảnh của tôi), **chia 5 cặp để tin
 - [ ] **Không ám màu:** cặp nắng vàng → b* vùng sáng gần trung tính lệch ≤ ±3 so với mẫu.
 - [ ] **Không copy độ sáng của cảnh:** cặp tuyết/rừng với `brightness="keep"` → median L đổi ≤ 5.
 - [ ] **Slider gọn:** sau `match_style`, ≤ 25 slider bị tool thay đổi so với trạng thái đầu phiên của người dùng (không đếm các chỉnh sẵn có của người dùng), và không slider nào chạm biên. _(sửa theo review plan rev 2, #11)_
-- [ ] **Hội tụ:** khoảng cách dấu vân tay giảm ≥ 60%, trung bình trên 5 cặp chấm.
+- [ ] **Hội tụ:** khoảng cách **tint** của dấu vân tay giảm ≥ 60%, trung bình trên 5 cặp chấm (phạm vi A).
 - [ ] **Tốc độ:** `match_style` ≤ 45 giây trên 5/5 cặp (≤ 90 giây nếu spike đo được t_eval p95 > 3 s; người dùng đã duyệt 2026-11-25).
 - [ ] **Hoàn tác:** `revert_last` khôi phục 100% (toàn ảnh và mask) trên 5/5 lần.
 - [ ] **Client:** end-to-end, bao gồm AI xem ảnh và tạo mask, chạy được trên Codex CLI và Gemini CLI.

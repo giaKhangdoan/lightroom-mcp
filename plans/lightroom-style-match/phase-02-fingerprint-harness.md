@@ -47,8 +47,9 @@ Phase 01 task 1 (`git init`). Chạy song song với phần còn lại của pha
 
 ## Acceptance criteria
 
-- [ ] **T1:** áp cast/grade b\* +3…+20 lên mọi cảnh; tông bin ước lượng lệch so với miếng xám ≤ **1.0 Δab trung bình**. Cùng test với ước lượng "trung bình 15% chroma thấp nhất" (không mean-shift) phải **trượt** (regression guard chứng minh ghi đè #1).
-- [ ] **T2:** d(A+G, B+G) < 0.5 × d(A+G1, A+G2), trung bình trên mọi cặp cảnh.
+- [ ] **T1 (sửa 2026-11-25, người dùng chọn A):** harness trung thực (miếng xám ≤ 5%, có bề mặt gần trung tính lẫn vào cảnh), cast **do chỉnh và do WB**, b\* +3…+20 trên mọi cảnh. Tông ước lượng ở các bin **hợp lệ L45/L60/L75** lệch miếng xám ≤ **1.0 Δab trung bình**, cho từng loại cast. Bin L15/L30/L90 vẫn đo và báo cáo, không tính vào ngưỡng; chúng có trọng số thấp trong khoảng cách. Ước lượng "trung bình 15% chroma thấp nhất" chạy trên cùng dữ liệu, cùng bin L45–L75, phải **trượt** (> 1.0).
+- [ ] **T2 (sửa theo quyết định phạm vi A):** chỉ trên phần **tint** của dấu vân tay (residual của optimizer). Với các cặp kiểu chỉnh thiên về tint (grade cast, WB cast, split-tone vừa phải): d_tint(A+G, B+G) < 0.5 × d_tint(A+G1, A+G2), trung bình trên mọi cặp cảnh. Bảng tỉ lệ từng trục cho tông/bão hoà/fade/HSL vẫn in ra để ghi nhận, **không assert**.
+- [ ] **Không có ô trung tính (giới hạn đã biết):** test in bảng số hợp lệ và sai số tối đa cho L45–L75 khi không có ô hoặc chỉ có ô nhỏ, **không assert**. Fingerprint có `neutral_support` theo bin.
 - [ ] **#13:** cảnh ám đèn sodium (chroma vùng trắng > 30): bin vẫn hợp lệ ở ≥ 3/6 bin và tông lệch miếng xám ≤ 2 Δab.
 - [ ] **#14:** cảnh mẫu có trời xanh, cảnh đích không có xanh → thành phần dải Blue không có trong residual.
 - [ ] **#9/#27:** mỗi loại file hỏng trả đúng mã lỗi; PNG alpha, CMYK, xám đọc được với cờ/cảnh báo đúng; ảnh < 256 px có cảnh báo.
