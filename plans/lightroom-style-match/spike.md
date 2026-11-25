@@ -40,7 +40,7 @@ crop nằm trong hệ tọa độ ảnh gốc; đây là giả thuyết chính p
 | D7 | chưa đo | chưa đo | chưa đo |
 | D8 | chưa đo | chưa đo | chưa đo |
 | D9 | chưa đo | chưa đo | chưa đo |
-| D10 | chưa đo | chưa đo | chưa đo |
+| D10 | Ping round-trip 32 ms; dòng 100 KB nguyên vẹn. Client 2 nối khi client 1 đang export 1024: client 1 nhận kết quả bình thường (1038 ms), client 2 **timeout ở handshake** (không nhận được `BUSY`). Kill client đột ngột 3 lần liên tiếp: lần nối 1 và 3 timeout handshake (5 s), lần 2 OK; ping sau đó OK (plugin tự phục hồi). Export vào `%TEMP%\lr-style-mcp\Ảnh thử\` OK (512 ms). Offline có Smart Preview: export OK (507 ms). Offline không Smart Preview: lỗi `The file could not be found.` | GO, kèm điều kiện: (1) client thứ hai → server map timeout handshake thành `LR_BUSY`; (2) sau khi client chết đột ngột, handshake có thể trượt vài giây → cửa sổ handshake phía server ~15 s và thử lại; (3) ảnh offline có Smart Preview export được, không có → `SOURCE_MISSING`. | 04 (map lỗi "could not be found" → `SOURCE_MISSING`), 05 (handshake ~15 s + retry, `LR_BUSY`) |
 
 ## Quyết định
 
