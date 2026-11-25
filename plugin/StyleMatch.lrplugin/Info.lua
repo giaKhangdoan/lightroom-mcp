@@ -5,6 +5,6 @@ return {
     LrToolkitIdentifier = 'com.lrstyle.spike',
     LrPluginName = 'Style Match Spike',
     LrForceInitPlugin = true,
-    LrInitPlugin = 'Bridge.lua',
-    LrLibraryMenuItems = { { title = 'Style Match Spike', file = 'Bridge.lua' } },
+    LrInitPlugin = 'Init.lua',
+    LrLibraryMenuItems = { { title = 'Style Match Spike', file = 'Init.lua' } },
 }
