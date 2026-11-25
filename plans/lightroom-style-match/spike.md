@@ -1,5 +1,7 @@
 # Hướng dẫn chạy spike Lightroom
 
+**Lưu ý (quan sát 2026-11-25, LrC 13.0.1):** dù có `LrForceInitPlugin = true`, plugin KHÔNG tự khởi động khi mở Lightroom; `bridge.json` chỉ được tạo sau khi bấm **Library → Plug-in Extras → Style Match Spike** (hoặc mở Plug-in Manager). Mỗi lần mở lại Lightroom (đổi catalog, restart trong D3/D6) phải bấm menu này trước khi chạy script. Phase 04 phải sửa (so với ToneRelay: LrSdkVersion 5.0, có LrPluginInfoProvider).
+
 Chạy `netstat -ano | findstr 5879`; hai cổng 58790/58791 phải hiện địa chỉ 127.0.0.1.
 
 Chỉ dùng bản sao ảnh trong catalog thử `E:\lr-test\StyleMatchTest.lrcat`. Bật GPU, tắt **Automatically write changes into XMP**, tải model Sky bằng cách tạo mask thủ công, cài `plugin\StyleMatch.lrplugin`, rồi thoát và mở lại Lightroom. Mỗi lần sửa plugin phải khởi động lại Lightroom. Chọn đúng một ảnh, đóng hộp thoại trước khi chạy; bấm OK nếu Lightroom hiện hộp thoại trong lúc đo. Chạy lệnh bằng `.venv\Scripts\python.exe spike\run_spike.py <lệnh>`. Kết quả JSONL và ảnh xuất nằm trong `spike/out/`; ghi đường dẫn catalog từ ping cho từng lần đo.
