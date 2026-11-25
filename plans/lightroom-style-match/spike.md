@@ -30,6 +30,7 @@ crop nằm trong hệ tọa độ ảnh gốc; đây là giả thuyết chính p
 
 | ID | Đo được | Kết luận | Phase đổi theo |
 |---|---|---|---|
+| Guard | Catalog thử `E:\lr-test\StyleMatchTest\StyleMatchTest.lrcat`: apply chạy (16–40 ms, `Exposure2012` +0.37 đọc lại khớp). Catalog `E:\lr-test\Khac\Khac.lrcat`: `CATALOG_NOT_ALLOWED`. LrC 13.0.1 (build 202310121438). Ghi chú cho D9: ProcessVersion hiện tại = "15.4"; JPEG có sẵn `IncrementalTemperature/Tint` = 0; RAW có `Temperature`/`Tint` (5000/18 khi As Shot) và key `Look`. | GO | 04 (guard giữ nguyên) |
 | D1 | chưa đo | chưa đo | chưa đo |
 | D2 | chưa đo | chưa đo | chưa đo |
 | D3 | chưa đo | chưa đo | chưa đo |
