@@ -39,7 +39,7 @@ crop nằm trong hệ tọa độ ảnh gốc; đây là giả thuyết chính p
 | D6 | chưa đo | chưa đo | chưa đo |
 | D7 | chưa đo | chưa đo | chưa đo |
 | D8 | chưa đo | chưa đo | chưa đo |
-| D9 | chưa đo | chưa đo | chưa đo |
+| D9 | Không key nào vắng ở ảnh mặc định (getDevelopSettings trả đủ key) → bảng mặc định = dump ảnh mặc định. Không key dao động giữa 2 lần đọc. `findPhotoByUuid` OK. PV hiện tại "15.4", PV cũ thấy "10.0". RAW: `Temperature` 2000–50000 (step 1), `Tint` −150…150; JPEG: `IncrementalTemperature/Tint` (range suy ra ±100). Step khi ở Develop: Exposure2012 0.01, Temperature 1, còn lại 1. **Ngoài Develop, applyDevelopSettings lưu nguyên số lẻ (1.23)**; trong Develop bị làm tròn → plugin phải làm tròn theo step trước khi ghi. Thiếu đo: step JPEG; một số key ghi "suy ra" trong bảng. Ghi lỗi: lệnh `switch_module` báo OK nhưng LR không chuyển sang Develop khi cửa sổ không focus. | GO (bảng key bên dưới) | 04 (keys.json, làm tròn trước khi ghi, PV chấp nhận = ["15.4"], switch_module cần kiểm lại) |
 | D10 | Ping round-trip 32 ms; dòng 100 KB nguyên vẹn. Client 2 nối khi client 1 đang export 1024: client 1 nhận kết quả bình thường (1038 ms), client 2 **timeout ở handshake** (không nhận được `BUSY`). Kill client đột ngột 3 lần liên tiếp: lần nối 1 và 3 timeout handshake (5 s), lần 2 OK; ping sau đó OK (plugin tự phục hồi). Export vào `%TEMP%\lr-style-mcp\Ảnh thử\` OK (512 ms). Offline có Smart Preview: export OK (507 ms). Offline không Smart Preview: lỗi `The file could not be found.` | GO, kèm điều kiện: (1) client thứ hai → server map timeout handshake thành `LR_BUSY`; (2) sau khi client chết đột ngột, handshake có thể trượt vài giây → cửa sổ handshake phía server ~15 s và thử lại; (3) ảnh offline có Smart Preview export được, không có → `SOURCE_MISSING`. | 04 (map lỗi "could not be found" → `SOURCE_MISSING`), 05 (handshake ~15 s + retry, `LR_BUSY`) |
 
 ## Quyết định
@@ -52,3 +52,442 @@ crop nằm trong hệ tọa độ ảnh gốc; đây là giả thuyết chính p
 - Bảng step JSON: chưa đo.
 - Bảng giá trị mặc định JSON: chưa đo.
 - Danh sách ProcessVersion chấp nhận JSON: chưa đo.
+
+## Bảng key D9 (cho keys.json phase 04)
+
+```json
+{
+ "process_versions_accepted": [
+  "15.4"
+ ],
+ "process_versions_old_seen": [
+  "10.0"
+ ],
+ "keys": {
+  "Blacks2012": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "Clarity2012": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "ColorGradeBlending": {
+   "min": 0,
+   "max": 100,
+   "step": 1,
+   "default": 50,
+   "source": "suy ra",
+   "format": "both"
+  },
+  "ColorGradeGlobalHue": {
+   "min": 0,
+   "max": 360,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "ColorGradeGlobalLum": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "ColorGradeGlobalSat": {
+   "min": 0,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "ColorGradeHighlightLum": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "suy ra",
+   "format": "both"
+  },
+  "ColorGradeMidtoneHue": {
+   "min": 0,
+   "max": 360,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "ColorGradeMidtoneLum": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "ColorGradeMidtoneSat": {
+   "min": 0,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "ColorGradeShadowLum": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "Contrast2012": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "Dehaze": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "Exposure2012": {
+   "min": -5,
+   "max": 5,
+   "step": 0.01,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "Highlights2012": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "HueAdjustmentAqua": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "HueAdjustmentBlue": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "HueAdjustmentGreen": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "HueAdjustmentMagenta": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "HueAdjustmentOrange": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "HueAdjustmentPurple": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "HueAdjustmentRed": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "HueAdjustmentYellow": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "IncrementalTemperature": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "suy ra",
+   "format": "jpeg"
+  },
+  "IncrementalTint": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "suy ra",
+   "format": "jpeg"
+  },
+  "LuminanceAdjustmentAqua": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "suy ra",
+   "format": "both"
+  },
+  "LuminanceAdjustmentBlue": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "suy ra",
+   "format": "both"
+  },
+  "LuminanceAdjustmentGreen": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "suy ra",
+   "format": "both"
+  },
+  "LuminanceAdjustmentMagenta": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "suy ra",
+   "format": "both"
+  },
+  "LuminanceAdjustmentOrange": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "suy ra",
+   "format": "both"
+  },
+  "LuminanceAdjustmentPurple": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "suy ra",
+   "format": "both"
+  },
+  "LuminanceAdjustmentRed": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "suy ra",
+   "format": "both"
+  },
+  "LuminanceAdjustmentYellow": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "suy ra",
+   "format": "both"
+  },
+  "Saturation": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "SaturationAdjustmentAqua": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "SaturationAdjustmentBlue": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "SaturationAdjustmentGreen": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "SaturationAdjustmentMagenta": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "suy ra",
+   "format": "both"
+  },
+  "SaturationAdjustmentOrange": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "SaturationAdjustmentPurple": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "suy ra",
+   "format": "both"
+  },
+  "SaturationAdjustmentRed": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "SaturationAdjustmentYellow": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "Shadows2012": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "SplitToningBalance": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "SplitToningHighlightHue": {
+   "min": 0,
+   "max": 360,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "SplitToningHighlightSaturation": {
+   "min": 0,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "SplitToningShadowHue": {
+   "min": 0,
+   "max": 360,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "SplitToningShadowSaturation": {
+   "min": 0,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "Temperature": {
+   "min": 2000,
+   "max": 50000,
+   "step": 1,
+   "default": 5000,
+   "source": "đo",
+   "format": "raw"
+  },
+  "Texture": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "Tint": {
+   "min": -150,
+   "max": 150,
+   "step": 1,
+   "default": 18,
+   "source": "đo",
+   "format": "raw"
+  },
+  "Vibrance": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  },
+  "Whites2012": {
+   "min": -100,
+   "max": 100,
+   "step": 1,
+   "default": 0,
+   "source": "đo",
+   "format": "both"
+  }
+ }
+}
+```
