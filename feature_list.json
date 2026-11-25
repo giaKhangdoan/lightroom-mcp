@@ -1,0 +1,102 @@
+[
+  {
+    "id": "phase-01-sdk-spike",
+    "title": "Spike FR-00 trên Lightroom Classic thật",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "spike.md có bảng D1–D10 với số đo và quyết định GO/NO-GO (add_light P1/P2, ngân sách render Library vs Develop, đường hoàn tác, ảnh hay đường dẫn cho từng client, mask kind nào P1, bảng step/mặc định/PV); plugin từ chối ghi khi catalog không nằm trong allowlist.",
+    "verification_command": "git log --oneline -1 && git check-ignore spike/out && python spike/run_spike.py guard (catalog khác → CATALOG_NOT_ALLOWED, settings không đổi) && spike.md có đủ D1–D10, mỗi dòng có số đo + GO/NO-GO; D2 ≥ 20 lần mỗi cỡ ở Library và Develop; D9 có step, mặc định, PV, findPhotoByUuid; D2 có t_eval_p95 + finalize_p95, Library = Loupe; D10 ghi hành vi client thứ hai; D1 d2 có diff sau vòng JSON qua run_spike.py; spike.md ghi catalog_path của ping cho từng thí nghiệm",
+    "notes": "Covers stories: US3, US4, US5, US6, US7 (gián tiếp US1). Người dùng: GPU bật, tắt XMP auto-write, tải model AI mask, ảnh RAW có Sky mask + radial vẽ tay cho D3, restart LR (không Reload) sau mỗi lần sửa plugin, một ảnh được chọn, không chạm LR khi script chạy, đóng hộp thoại. Phase 04 chỉ chờ D3/D8/D9/D10; D1/D6 chỉ chặn phase 08. Thiếu findPhotoByUuid → dừng, báo người dùng (không có dự phòng).",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-02-fingerprint-harness",
+    "title": "Dấu vân tay phong cách + harness tổng hợp",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "analyze đo đúng tông màu do chỉnh (không bị ánh sáng/nội dung cảnh chi phối); đọc được mọi loại file ảnh mẫu, kể cả đường dẫn tiếng Việt.",
+    "verification_command": "pytest server/tests/test_imaging.py server/tests/test_fingerprint.py -q (T1 ≤ 1.0 Δab, T2, #9/#10/#13/#14/#27, XMP crs) xanh < 60 s",
+    "notes": "Covers stories: US2 (nền US1, US3). Pin DFO-LS>=1.6, mcp>=2.3,<3.",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-03-match-engine",
+    "title": "Bộ khớp màu toàn ảnh trên toy renderer",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "Lõi match_style (công thức + DFO-LS + phạt neo trạng thái người dùng + deadline + điều kiện dừng) hội tụ trong ≤ 22 lần render, không ám màu, không slider chạm biên, ≤ 25 slider tool đổi.",
+    "verification_command": "pytest server/tests/test_match.py -q (T3 giảm ≥ 60%, T4, T5, #11 #13 #14 #15 #25 #35, biên chứa x0) xanh < 120 s + Bước 0b: 35 key crs: → ≤ 25 slider tool đổi; dùng data/keys-toy.json và gains-toy.json",
+    "notes": "Covers stories: US1, US2. Temperature RAW theo mired; hệ số Temp/Tint từ một probe trong phiên. Không còn nhánh D7 (T5 chạy lại ở phase 06). match() nhận keys và t_eval (caller tính max(D2 p95, lớn nhất trong phiên)).",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-04-plugin-core",
+    "title": "Plugin Lua lõi StyleMatch.lrplugin",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "Plugin Lightroom nhận lệnh có token, chỉ ghi vào catalog trong allowlist, tra ảnh bằng uuid mỗi lệnh, đọc/ghi/render/snapshot đúng ảnh, từ chối khi người dùng đổi ảnh, trả BUSY cho client thứ hai.",
+    "verification_command": "python spike/run_spike.py verify-plugin → PASS mọi dòng: CATALOG_NOT_ALLOWED, UNAUTHORIZED (#8), cổng dự phòng (#21), NO_PHOTO, MULTIPLE_PHOTOS, TARGET_CHANGED + finalize chỉ đổi ảnh A (#1), UNKNOWN_KEY + partial apply (#5), WRONG_KEY_FAMILY/clamped (#16), preview mới 10/10 (#6), SOURCE_MISSING (#18), temp Unicode (#10), snapshot khớp 100%, client thứ hai khi đang có request → client một không ảnh hưởng, client hai BUSY hoặc lỗi kết nối như D10 (#24), lỗi Lua trong handler → ok:false và lệnh sau vẫn chạy, kill client 3 lần → lần 4 vẫn ping",
+    "notes": "Covers stories: US1, US3, US6. Chờ D3/D8/D9/D10. Người dùng: restart LR sau mỗi lần sửa plugin; thao tác chọn ảnh/mở catalog khác khi script nhắc.",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-05-server-bridge",
+    "title": "Client socket Python, fake plugin, MCP tools đọc/xem/so sánh",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "AI gọi lr_status, lr_get/set_settings, analyze_*, view_current, compare; compare trả ảnh ghép mẫu | hiện tại; test thường không thể chạm plugin thật.",
+    "verification_command": "pytest server/tests/test_bridge.py server/tests/test_server_tools.py -q (fake: conftest guard LRSM_BRIDGE_FILE, #5 #6 #8 #10 UTF-8, #16 #17 bảng PV, #21 #22 #23 #24 hai client (client hai → LR_BUSY theo hành vi D10), #30, bridge.set_settings làm tròn step, key mảng theo từng phần tử, UNKNOWN_KEY cho MaskGroupBasedCorrections, compare ≤ 1024 px và ≤ 200 KB, stdout chỉ JSON-RPC) && pytest server/tests/test_bridge.py server/tests/test_server_tools.py -m lr -q (LR thật, mỗi lệnh ≤ 5 s)",
+    "notes": "Covers stories: US3 (nền US1, US4, US6). Không heartbeat khi rảnh. LRSM_IMAGE_FALLBACK chỉ thêm nếu D4 trượt.",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-06-calibration",
+    "title": "Calibration slider trên Lightroom thật",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "calibration/gains-pv6.json có hệ số ≥ 30 slider, tâm 8 dải HSL, nhiễu render đo trực tiếp; match báo NOT_CALIBRATED nếu thiếu. JSON cũng chứa t_eval_p95, finalize_p95 của D2.",
+    "verification_command": "python -m lr_style_mcp.calibrate --backend lr --out calibration/gains-pv6.json (hai lần: lệch ≤ 10% hoặc ≤ 0.02 ΔE/đơn vị; ≤ 5 phút; chart khôi phục 100%) && LRSM_NOISE=calibration/gains-pv6.json pytest server/tests/test_match.py -k T5 -q",
+    "notes": "Covers stories: US1, US2. Người dùng: chọn đúng chart, không chạm LR khi chạy, đóng hộp thoại, GPU bật.",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-07-match-session",
+    "title": "match_style và revert_last trên Lightroom thật",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "match_style tự kéo slider ảnh đang chọn trong time_budget_s (mặc định 45 s) kèm báo cáo; revert_last hoàn tác thông số toàn ảnh của phiên, hỏi xác nhận nếu đã chỉnh tay (confirm=true chỉ khi người dùng đồng ý).",
+    "verification_command": "pytest server/tests/test_session.py -q (fake: #1 kèm lr_status giữa phiên, #2 #3 #4 #7 qua notifications/cancelled thật, #11, #12 tông vùng sáng trong báo cáo, #17 OLD_PROCESS_VERSION, #24 #25 tổng ≤ 45 s, vòng lặp kết thúc đúng deadline vẫn áp best và ≤ 45 s, t_eval trong phiên lớn hơn D2 p95, chỉnh tay → mở phiên mới, #29, time_budget_s ngoài [10,100], revert chỉ written_keys + mặc định, catalog/uuid khác → TARGET_CHANGED, T4 với LRSM_GAINS=server/tests/data/gains-toy.json) && pytest server/tests/test_session.py -m lr -q (RAW 24 MP ≤ 45 s, revert toàn ảnh khớp 100% 3/3 kể cả sau restart LR, %TEMP%\\lr-style-mcp rỗng sau phiên)",
+    "notes": "Covers stories: US1, US2, US6 (toàn ảnh; mask ở phase 08). Phiên khoá theo catalog path + photo uuid. Finalize trong anyio.CancelScope(shield=True), timeout 10 s. Timeout finalize = min(mặc định, t0 + time_budget_s − now); revert chỉ kiểm catalog path + uuid.",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-08-masks-and-light",
+    "title": "Mask AI và vệt sáng (mask_*, add_light)",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "AI tạo mask Subject/Sky/Background và chỉnh thông số local; add_light đặt gradient đúng vị trí nếu spike D1 GO, nếu không trả UNSUPPORTED kèm hướng dẫn vẽ tay; revert_last khôi phục cả mask.",
+    "verification_command": "pytest server/tests/test_masks.py -q (fake: #1 #20 #26 #28, CATALOG_NOT_ALLOWED, NOT_OWNED, không đường nào gửi MaskGroupBasedCorrections ngoài add_light/revert; add_light chỉ gửi {append: entry}) && pytest server/tests/test_masks.py -m lr -q (mask hiện trong panel, lần 2 ≤ 5 s, NO_DETECTION ≤ 35 s, nếu D1 GO tâm gradient lệch ≤ 5%, revert toàn ảnh + mask sau restart LR 3/3)",
+    "notes": "Covers stories: US4, US5, US6 (phần mask). Chờ D1/D3/D6. Người dùng: model AI mask đã tải, bấm OK khi có 'No sky detected', nhìn panel Masking.",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-09-clients-docs",
+    "title": "Prompt quy trình, README, end-to-end Codex và Gemini",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "Cài bằng một đoạn config (python.exe tuyệt đối của venv + PYTHONUTF8=1); quy trình FR-12 ở prompt, server instructions và mô tả tool; chạy hết checklist trên Codex và Gemini.",
+    "verification_command": "pytest server/tests/test_readme.py -q (mọi mã lỗi có trong README, config parse được, văn bản quy trình + câu confirm=true ở instructions/prompt/mô tả tool) && checklist E2E trên cả hai client ghi trong eval/results.md kèm codex --version, gemini --version",
+    "notes": "Covers stories: US3, US7. README: một client một lúc, tắt XMP auto-write, sao lưu catalog, allowlist catalog. Không timeout Gemini tuỳ chỉnh.",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-10-evaluation",
+    "title": "Đánh giá trên bộ 10 cặp",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "Bảng kết quả từng cặp và tiêu chí thành công của spec (chấm mù), so với mốc cách cũ; mô tả của AI sau compare đầu tiên được chấm (US3).",
+    "verification_command": "git log so sánh: pairs.json commit trước mọi commit sửa trọng số && python eval/run_eval.py summary → eval/results.md: mốc cách cũ đã ghi; US3 mô tả AI đúng ≥ 4/5; chấm mù ≥ 4/5 và cao hơn mốc; b* trong neutral_roi ±3; median L ≤ 5; ≤ 25 slider tool đổi và 0 chạm biên 5/5; giảm ≥ 60%; ≤ 45 s 5/5; revert 5/5; E2E Codex + Gemini đạt; đường dẫn sao lưu catalog nếu dùng catalog thật",
+    "notes": "Covers stories: US1, US2, US3, US4, US5, US6, US7. Catalog thật chỉ được thêm vào allowlist sau khi ghi đường dẫn bản sao lưu vào results.md và tắt XMP auto-write.",
+    "priority": "P1"
+  }
+]
