@@ -20,6 +20,7 @@ OUT = Path(__file__).resolve().parent / "out"
 TIMEOUT = 60
 RUN_ID = uuid.uuid4().hex
 EXPERIMENT = None
+NO_STEPS = False
 WRITE_LOCK = threading.Lock()
 
 
@@ -567,7 +568,8 @@ def experiment(bridge, name):
             record_step("d9_missing_defaults", {"format": format_name, "values": values})
         data["steps"] = {}
         data["keys_json"] = {}
-        for format_name, default_index in (("RAW", 0), ("JPEG", 2)):
+        # --no-steps reruns only the samples; step probing takes 10-20 min and does not depend on them.
+        for format_name, default_index in () if NO_STEPS else (("RAW", 0), ("JPEG", 2)):
             ask("Chọn ảnh bản sao " + format_name + " để đo step")
             result(bridge, "switch_module", module="develop")
             before = result(bridge, "dump_settings")
@@ -885,7 +887,7 @@ def experiment(bridge, name):
 
 
 def main():
-    global EXPERIMENT
+    global EXPERIMENT, NO_STEPS
     if sys.argv[1:] == ["--reconnect-child"]:
         config_path = Path(os.environ["APPDATA"]) / "lr-style-mcp" / "bridge.json"
         config = json.loads(config_path.read_text(encoding="utf-8"))
@@ -897,10 +899,12 @@ def main():
         "experiment",
         choices=["guard", "d10", "d9", "d2", "d8", "d7", "d5", "d3", "d6", "d1"],
     )
+    parser.add_argument("--no-steps", action="store_true", help="d9: skip step probing")
     parser.add_argument("--resume", nargs="?", const="latest", help="D3 snapshot ID or D6 latest IDs")
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     EXPERIMENT = args.experiment
+    NO_STEPS = args.no_steps
     config = json.loads(
         (Path(os.environ["APPDATA"]) / "lr-style-mcp" / "bridge.json").read_text(encoding="utf-8")
     )
