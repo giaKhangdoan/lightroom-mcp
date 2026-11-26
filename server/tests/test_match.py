@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from functools import lru_cache
 from dataclasses import replace
 from pathlib import Path
@@ -710,6 +711,12 @@ def t5_results(renders):
              "ColorGradeMidtoneHue": 310, "ColorGradeMidtoneSat": 30,
              "SplitToningHighlightHue": 55, "SplitToningHighlightSaturation": 40}
     rng = np.random.default_rng(2026)
+    noise_file = os.environ.get("LRSM_NOISE")
+    measured_noise = None
+    if noise_file:
+        measured = json.loads(Path(noise_file).read_text(encoding="utf-8"))["noise"]
+        measured_noise = np.maximum(np.asarray(measured["chart"]["tint"]),
+                                    np.asarray(measured["raw"]["tint"]))
     reductions, errors, violations = [], [], []
     for i in range(8):
         a, b = names[i % 6], names[(i + 1 + i // 6) % 6]
@@ -719,12 +726,17 @@ def t5_results(renders):
             clock[0] += 1.61
             img = renders.image(b, tuple(sorted(settings.items())))
             lab = srgb_to_lab(img)
-            lab[..., 0] += rng.normal(0, 0.5, lab.shape[:2])
-            fp = analyze(_lab_to_srgb(lab))
+            if measured_noise is None:
+                lab[..., 0] += rng.normal(0, 0.5, lab.shape[:2])
+                fp = analyze(_lab_to_srgb(lab))
+            else:
+                fp = analyze(img)
+                fp = replace(fp, tint=fp.tint + rng.normal(0, measured_noise))
             seen.append((dict(settings), fp))
             return fp
         settings, report = match(ref, evaluate, {}, GAINS, KEYS, "keep", 35.42 + 1e-6,
-                                 "jpeg", 1.61, noise=0.5, now=lambda: clock[0])
+                                 "jpeg", 1.61, noise=0.5 if measured_noise is None else float(np.linalg.norm(measured_noise)),
+                                 now=lambda: clock[0])
         initial = seen[0][1]
         final = next(fp for params, fp in seen if params == settings)
         before, after = distance(ref, initial).total, distance(ref, final).total
@@ -917,6 +929,26 @@ def test_raw_initial_temperature_is_not_margin_clipped(renders):
                            "keep", 100, "raw", 1.61, now=lambda: 0, threshold=0)
     print(f"RAW 4700: init={seen[2].get('Temperature')} result={result.get('Temperature')}")
     assert 2000 <= seen[2]["Temperature"] < 6800
+
+
+def test_in_session_wb_probes_each_axis(renders):
+    _, base = renders("sky", ())
+    def fingerprint(settings):
+        tint = base.tint.copy()
+        tint[:, 0] += (settings.get("Temperature", 5000) - 5000) / 100
+        tint[:, 1] += (settings.get("Tint", 18) - 18) / 10
+        return replace(base, tint=tint, tint_valid=np.ones(6, bool), grayscale=False)
+    seen = []
+    def evaluate(settings):
+        seen.append(dict(settings))
+        return fingerprint(settings)
+    gains = {"sliders": {key: {"in_session": True} for key in ("Temperature", "Tint")}}
+    _, report = match(fingerprint({"Temperature": 4700, "Tint": 40}), evaluate,
+                      {"Temperature": 5000, "Tint": 18}, gains, KEYS, "keep", 100, "raw", 1.61,
+                      now=lambda: 0, threshold=0)
+    assert any(s.get("Temperature") != 5000 and s.get("Tint") == 18 for s in seen)
+    assert any(s.get("Temperature") == 5000 and s.get("Tint") != 18 for s in seen)
+    assert {"Temperature", "Tint"} <= set(report["free_parameters"])
 
 
 def test_real_grade_with_hue_near_zero(renders):

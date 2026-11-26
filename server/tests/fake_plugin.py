@@ -43,6 +43,7 @@ class FakePlugin:
         self.rebind_started = threading.Event()
         self.commands = []
         self.photo_id = 'photo-1'
+        self.file_name = 'Ảnh.jpg'
         self.start()
 
     def start(self):
@@ -224,7 +225,7 @@ class FakePlugin:
                 raise FakeError('NO_PHOTO')
             if self.multiple_photos:
                 raise FakeError('MULTIPLE_PHOTOS')
-            return {'photo_id': self.photo_id, 'file_name': 'Ảnh.jpg', 'is_raw': self.is_raw,
+            return {'photo_id': self.photo_id, 'file_name': self.file_name, 'is_raw': self.is_raw,
                     'process_version': '10.0' if self.old_pv else self.settings['ProcessVersion'],
                     'crop': {'left': 0, 'top': 0, 'right': 1, 'bottom': 1, 'angle': 0},
                     'orientation': 'AB', 'source_missing': self.source_missing, 'has_smart_preview': None}

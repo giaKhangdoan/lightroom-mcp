@@ -2,13 +2,38 @@
 from __future__ import annotations
 
 import time
+import json
+import os
+from pathlib import Path
 from dataclasses import replace
 
 import dfols
 import numpy as np
 from scipy.optimize import lsq_linear
 
+from .bridge import BridgeError
 from .fingerprint import DEFAULT_WEIGHTS, L_BINS, TINT_EDGE_WEIGHT_FACTOR, hints, residuals
+
+
+def load_gains(process_version=None):
+    override = os.environ.get("LRSM_GAINS")
+    candidates = [Path.cwd(), *Path(__file__).resolve().parents]
+    path = Path(override) if override else next(
+        (root / "calibration" / "gains-pv6.json" for root in candidates
+         if (root / "calibration" / "gains-pv6.json").is_file()),
+        Path.cwd() / "calibration" / "gains-pv6.json")
+    try:
+        gains = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise BridgeError("NOT_CALIBRATED", "Chưa calibration; chạy: python -m lr_style_mcp.calibrate "
+                          "--backend lr --out calibration/gains-pv6.json") from exc
+    except (ValueError, UnicodeError, OSError) as exc:
+        raise BridgeError("INVALID_CALIBRATION", f"Không đọc được JSON calibration {path}: {exc}") from exc
+    if not isinstance(gains, dict) or gains.get("process_version") == "toy":
+        raise BridgeError("INVALID_CALIBRATION", "Không thể dùng gains toy cho Lightroom.")
+    if process_version is not None and gains.get("process_version") != process_version:
+        raise BridgeError("INVALID_CALIBRATION", "Process Version của ảnh khác file calibration.")
+    return gains
 
 
 class StopMatch(Exception):
@@ -47,6 +72,12 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
         raise ValueError("invalid brightness or kind")
     if t_eval <= 0:
         raise ValueError("t_eval must be positive")
+    if gains is None:
+        gains = load_gains(user_start.get("ProcessVersion"))
+    section = "raw" if kind == "raw" else "non_raw"
+    if section in gains:
+        gains = {**gains, "sliders": gains[section]}
+    in_session = {key for key, entry in gains.get("sliders", {}).items() if entry.get("in_session")}
     table = keys.get("keys", keys)
     start = dict(user_start)
     started = now()
@@ -223,7 +254,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
             gain = np.asarray(gains.get("sliders", {}).get(key, {}).get("tint", np.zeros((6, 2)))).ravel()
             return abs(np.dot(delta * weights, gain * weights)) * (table[key]["max"] - table[key]["min"])
         remaining = [key for key in free_options if key not in mandatory]
-        stage_b_free = mandatory + sorted(remaining, key=benefit, reverse=True)[:max(0, n_free - len(mandatory))]
+        stage_b_free = mandatory + sorted(remaining, key=lambda key: (key in in_session, benefit(key)), reverse=True)[:max(0, n_free - len(mandatory))]
         probe = dict(settings)
         for key in (temp, tint):
             if key in table:
@@ -240,7 +271,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
         gain_table = gains.get("sliders", {})
         wb_keys = [key for key in (temp, tint) if key in table]
         wb = np.column_stack([np.asarray(gain_table.get(key, {}).get("tint", np.zeros((6, 2)))).ravel()
-                              for key in wb_keys])
+                              if key not in in_session else np.zeros(12) for key in wb_keys])
         if "Temperature" in wb_keys:
             wb[:, wb_keys.index("Temperature")] *= -(value(settings, "Temperature") ** 2) / 1e6
         def wb_coordinate(state, key):
@@ -249,6 +280,17 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
         if np.dot(probe_delta, probe_delta):
             measured = (probed.tint - baseline.tint).ravel()
             wb += np.outer(measured - wb @ probe_delta, probe_delta) / np.dot(probe_delta, probe_delta)
+        for index, key in enumerate(wb_keys):
+            if key in in_session and probe_delta[index]:
+                single = dict(settings)
+                single[key] = probe[key]
+                measured = run(single)
+                wb[:, index] = (measured.tint - baseline.tint).ravel() / probe_delta[index]
+        remaining_probe = np.array([delta if key not in in_session else 0
+                                    for key, delta in zip(wb_keys, probe_delta)])
+        if in_session and np.dot(remaining_probe, remaining_probe):
+            residual = (probed.tint - baseline.tint).ravel() - wb @ probe_delta
+            wb += np.outer(residual, remaining_probe) / np.dot(remaining_probe, remaining_probe)
         valid = np.repeat(ref_fp.tint_valid & baseline.tint_valid, 2)
         weights = np.repeat(np.sqrt(bin_weights * ref_fp.tint_confidence * baseline.tint_confidence), 2) * valid
         delta = (ref_fp.tint - baseline.tint).ravel()
@@ -297,8 +339,8 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
             zone_mask = comparable & np.isin(np.arange(len(L_BINS)), (2 * index, 2 * index + 1))
             zone_enabled[sat] = (value(start, sat) != 0 or
                                  bool(np.any(zone_mask) and np.sqrt(np.mean(errors[zone_mask] ** 2)) > threshold))
-        free = [key for key in stage_b_free if key not in wb_keys and
-                (key == "Exposure2012" or (grading_needed and
+        free = [key for key in stage_b_free if (key not in wb_keys or key in in_session) and
+                (key in wb_keys or key == "Exposure2012" or (grading_needed and
                  all(key not in pair or zone_enabled[pair[1]] for pair in zones)))]
         if "Exposure2012" in free:
             change = value(settings, "Exposure2012") - value(start, "Exposure2012")
@@ -309,8 +351,10 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
         delta = (ref_fp.tint - baseline.tint).ravel()
         columns = []
         for hue, sat in zones:
-            sat_gain = np.asarray(gain_table.get(sat, {}).get("tint", np.zeros((6, 2))))
-            hue_gain = np.asarray(gain_table.get(hue, {}).get("tint", np.zeros((6, 2))))
+            sat_gain = (np.asarray(gain_table.get(sat, {}).get("tint", np.zeros((6, 2))))
+                        if sat not in in_session else np.zeros((6, 2)))
+            hue_gain = (np.asarray(gain_table.get(hue, {}).get("tint", np.zeros((6, 2))))
+                        if hue not in in_session else np.zeros((6, 2)))
             sat_base = gain_table.get(hue, {}).get("base", {}).get(sat, 30)
             columns.extend((sat_gain.ravel() * 20, hue_gain.ravel() * (20 / (max(sat_base, 1) * np.pi / 180))))
         matrix = np.column_stack(columns)
@@ -331,7 +375,8 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
                 b += value(settings, sat) * np.sin(old_hue)
                 amount = min(np.hypot(a, b), table[sat]["max"])
                 angle = np.degrees(np.arctan2(b, a)) % 360
-                if grading_needed and zone_enabled[sat] and abs(amount - value(settings, sat)) >= 5:
+                if (hue not in in_session and sat not in in_session and grading_needed and zone_enabled[sat]
+                        and abs(amount - value(settings, sat)) >= 5):
                     offset = 2 * index
                     predicted = matrix[:, offset:offset + 2] @ fit[offset:offset + 2]
                     improvement = np.linalg.norm(delta * weights) - np.linalg.norm((delta - predicted) * weights)
