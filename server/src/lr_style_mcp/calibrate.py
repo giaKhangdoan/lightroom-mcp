@@ -107,9 +107,10 @@ def _verify_restore(original, restored, table):
 def _compare(chart, photo):
     valid = np.asarray(chart.get("tint_valid", [True] * 6)) & np.asarray(photo.get("tint_valid", [True] * 6))
     if np.count_nonzero(valid) < 3:
+        # Too few neutral bins to compare is no evidence the chart gain is wrong: keep it, flag it.
         return {"gain": photo, "valid_bins": valid.tolist(), "absolute_difference": None,
-                "relative_difference": None, "in_session": True,
-                "reason": "Không đủ bin trung tính tin cậy để so sánh"}
+                "relative_difference": None, "in_session": False, "verified": False,
+                "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)"}
     a, b = np.asarray(chart["tint"])[valid], np.asarray(photo["tint"])[valid]
     difference = float(np.linalg.norm(a - b))
     scale = float(np.linalg.norm(a))

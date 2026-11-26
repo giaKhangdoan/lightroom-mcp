@@ -57,8 +57,9 @@ def test_transfer_threshold():
     invalid = {**gain(1), 'tint_valid': [False, True, True, True, True, False]}
     assert not _compare(gain(1), invalid)['in_session']
     invalid['tint_valid'] = [False, False, True, True, False, False]
-    assert _compare(gain(1), invalid)['in_session']
-    assert _compare(gain(1), invalid)['absolute_difference'] is None
+    inconclusive = _compare(gain(1), invalid)
+    assert not inconclusive['in_session'] and inconclusive['verified'] is False
+    assert inconclusive['absolute_difference'] is None
 
 
 def test_transfer_photo_with_invalid_edge_bins():
