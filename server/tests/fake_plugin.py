@@ -1,0 +1,263 @@
+"""Small TCP implementation of the phase 04 plugin protocol for tests."""
+import json
+import math
+import select
+import socket
+import threading
+import time
+import uuid
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+from scenes import make_scenes
+from toy_render import toy_render
+
+KEYS = Path(__file__).resolve().parents[2] / 'plugin' / 'StyleMatch.lrplugin' / 'keys.json'
+
+
+class FakePlugin:
+    def __init__(self, directory):
+        self.directory = Path(directory)
+        self.path = self.directory / 'bridge.json'
+        self.keys = json.loads(KEYS.read_text(encoding='utf-8'))
+        self.settings = {k: v['default'] for k, v in self.keys['keys'].items()}
+        self.settings.update(ProcessVersion='15.4', WhiteBalance='Custom', ToneCurveName2012='Custom')
+        self.scene = next(iter(make_scenes(size=256, include_real=False).values()))
+        self.wrong_token = self.partial_apply = self.old_pv = self.catalog_not_allowed = False
+        self.is_raw = True
+        self.delay_readback_s = self.render_delay_s = 0
+        self.switch_target_after_n = None
+        self.port_taken = self.snapshot_fails = self.export_fails = False
+        self.no_photo = self.multiple_photos = self.source_missing = False
+        self.needs_develop = self.snapshot_not_found = False
+        self.readback_offset = 0
+        self.disconnect_command = None
+        self.commands = []
+        self.photo_id = 'photo-1'
+        self.start()
+
+    def start(self):
+        self.stopped = False
+        self.token = uuid.uuid4().hex
+        self.sockets = []
+        occupied = None
+        if self.port_taken:
+            occupied = socket.socket()
+            occupied.bind(('127.0.0.1', 0))
+            occupied.listen()
+            self.occupied_port = occupied.getsockname()[1]
+        for index in range(2):
+            sock = socket.socket()
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                sock.bind(('127.0.0.1', self.occupied_port if occupied and index == 0 else 0))
+            except OSError:
+                sock.bind(('127.0.0.1', 0))
+            sock.listen(2)
+            sock.settimeout(0.2)
+            self.sockets.append(sock)
+        if occupied:
+            occupied.close()
+        self.path.write_text(json.dumps({'recv_port': self.sockets[0].getsockname()[1],
+                                         'send_port': self.sockets[1].getsockname()[1],
+                                         'token': 'wrong' if self.wrong_token else self.token,
+                                         'plugin_version': '0.4.0', 'started_at': int(time.time())}),
+                             encoding='utf-8')
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.stopped = True
+        for sock in self.sockets:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            sock.close()
+        for conn in getattr(self, 'connections', []):
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+                conn.close()
+            except OSError:
+                pass
+        self.thread.join(timeout=5)
+        if self.thread.is_alive():
+            raise RuntimeError('fake plugin thread did not stop')
+
+    def restart(self):
+        self.stop()
+        self.start()
+
+    def serve(self):
+        while not self.stopped:
+            self.connections = []
+            try:
+                try:
+                    request, _ = self.sockets[0].accept()
+                except socket.timeout:
+                    continue
+                self.connections.append(request)
+                # A request connection invalidates the current send listener and connection.
+                try:
+                    self.sockets[1].settimeout(0.05)
+                    response, _ = self.sockets[1].accept()
+                    response.shutdown(socket.SHUT_RDWR)
+                    response.close()
+                except (socket.timeout, OSError):
+                    pass
+                port = self.sockets[1].getsockname()[1]
+                self.sockets[1].close()
+                time.sleep(0.1)
+                if self.stopped:
+                    break
+                sender = socket.socket()
+                sender.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                sender.bind(('127.0.0.1', port))
+                sender.listen(2)
+                sender.settimeout(0.2)
+                self.sockets[1] = sender
+                pending = b''
+                while not self.stopped:
+                    ready, _, _ = select.select([request], [], [], 0.1)
+                    if not ready:
+                        continue
+                    chunk = request.recv(65536)
+                    if not chunk:
+                        break
+                    pending += chunk
+                    while b'\n' in pending:
+                        line, pending = pending.split(b'\n', 1)
+                        msg = json.loads(line)
+                        try:
+                            result = self.dispatch(msg)
+                            reply = {'id': msg['id'], 'ok': True, 'result': result}
+                        except FakeError as exc:
+                            reply = {'id': msg['id'], 'ok': False,
+                                     'error': {'code': str(exc), 'message': str(exc)}}
+                        if len(self.connections) == 1:
+                            while not self.stopped:
+                                try:
+                                    response, _ = sender.accept()
+                                    self.connections.append(response)
+                                    break
+                                except socket.timeout:
+                                    continue
+                        if self.stopped:
+                            break
+                        try:
+                            self.connections[1].sendall(
+                                (json.dumps(reply, ensure_ascii=False) + '\n').encode('utf-8'))
+                        except OSError:
+                            self.connections.pop().close()
+            except (OSError, ValueError):
+                pass
+            finally:
+                for conn in self.connections:
+                    conn.close()
+
+    def dispatch(self, msg):
+        if msg.get('token') != self.token:
+            raise FakeError('UNAUTHORIZED')
+        cmd, args = msg['cmd'], msg.get('args', {})
+        self.commands.append((cmd, args))
+        if cmd == self.disconnect_command:
+            for conn in self.connections:
+                conn.shutdown(socket.SHUT_RDWR)
+            raise ConnectionError('simulated disconnect')
+        if self.switch_target_after_n is not None and len(self.commands) > self.switch_target_after_n:
+            self.photo_id = 'photo-2'
+            self.switch_target_after_n = None
+        if cmd not in ('ping', 'get_selected_photo', 'get_settings', 'render_preview') and self.catalog_not_allowed:
+            raise FakeError('CATALOG_NOT_ALLOWED')
+        if cmd == 'ping':
+            return {'lr_version': {'major': 13}, 'plugin_version': '0.4.0', 'catalog_path': 'test.lrcat',
+                    'catalog_allowed': not self.catalog_not_allowed, 'keys': self.keys, 'has_mask_api': True}
+        if cmd == 'get_selected_photo':
+            if self.no_photo:
+                raise FakeError('NO_PHOTO')
+            if self.multiple_photos:
+                raise FakeError('MULTIPLE_PHOTOS')
+            return {'photo_id': self.photo_id, 'file_name': 'Ảnh.jpg', 'is_raw': self.is_raw,
+                    'process_version': '10.0' if self.old_pv else self.settings['ProcessVersion'],
+                    'crop': {'left': 0, 'top': 0, 'right': 1, 'bottom': 1, 'angle': 0},
+                    'orientation': 'AB', 'source_missing': self.source_missing, 'has_smart_preview': None}
+        if args.get('photo_id') not in ('photo-1', 'photo-2'):
+            raise FakeError('PHOTO_NOT_FOUND')
+        if cmd in ('set_settings', 'render_preview', 'snapshot_create', 'snapshot_restore'):
+            if args['photo_id'] != self.photo_id and not (cmd == 'set_settings' and args.get('finalize')):
+                raise FakeError('TARGET_CHANGED')
+        if cmd == 'get_settings':
+            return self.settings.copy()
+        if cmd == 'set_settings':
+            applied, failed, clamped = [], [], []
+            if self.delay_readback_s:
+                time.sleep(min(3, self.delay_readback_s))
+            for key, value in args['settings'].items():
+                spec = self.keys['keys'].get(key)
+                if not spec:
+                    failed.append({'key': key, 'reason': 'UNKNOWN_KEY'})
+                elif spec['format'] not in ('both', 'raw' if self.is_raw else 'jpeg'):
+                    failed.append({'key': key, 'reason': 'WRONG_KEY_FAMILY'})
+                elif (spec.get('type') == 'array' and (not isinstance(value, list) or len(value) < 4
+                      or len(value) % 2 or any(not isinstance(n, (float, int)) or isinstance(n, bool)
+                                                or not math.isfinite(n) for n in value))) or (
+                      spec.get('type') != 'array' and (not isinstance(value, (int, float))
+                      or isinstance(value, bool) or not math.isfinite(value))):
+                    failed.append({'key': key, 'reason': 'INVALID_VALUE'})
+                elif (self.partial_apply and applied) or self.delay_readback_s > 3:
+                    failed.append({'key': key, 'reason': 'READBACK_TIMEOUT'})
+                else:
+                    def norm(n):
+                        return max(spec['min'], min(spec['max'], math.floor(n / spec['step'] + .5) * spec['step']))
+                    val = [norm(n) for n in value] if isinstance(value, list) else norm(value)
+                    numbers = value if isinstance(value, list) else [value]
+                    if any(n < spec['min'] or n > spec['max'] for n in numbers):
+                        clamped.append({'key': key, 'from': value, 'to': val})
+                    if isinstance(val, list) and any(val[i] <= val[i - 2] for i in range(2, len(val), 2)):
+                        failed.append({'key': key, 'reason': 'INVALID_VALUE'})
+                        continue
+                    observed = [n + self.readback_offset for n in val] if isinstance(val, list) else (
+                        val + self.readback_offset)
+                    self.settings[key] = observed
+                    if self.is_raw and key in ('Temperature', 'Tint'):
+                        self.settings['WhiteBalance'] = 'Custom'
+                    if isinstance(val, list):
+                        self.settings['ToneCurveName2012'] = 'Custom'
+                    pairs = zip(observed, val) if isinstance(val, list) else [(observed, val)]
+                    if all(abs(actual - expected) <= spec['step'] / 2 + 1e-9 for actual, expected in pairs):
+                        applied.append(key)
+                    else:
+                        failed.append({'key': key, 'reason': 'READBACK_TIMEOUT'})
+            return {'applied': applied, 'failed': failed, 'clamped': clamped, 'readback': self.settings.copy()}
+        if cmd == 'render_preview':
+            if self.source_missing:
+                raise FakeError('SOURCE_MISSING')
+            if self.export_fails:
+                raise FakeError('EXPORT_FAILED')
+            time.sleep(self.render_delay_s)
+            output = Path(args['out_dir'])
+            output.mkdir(parents=True, exist_ok=True)
+            path = output / (uuid.uuid4().hex + '.jpg')
+            rgb = toy_render(self.scene, self.settings)
+            image = Image.fromarray(np.uint8(np.clip(rgb, 0, 1) * 255))
+            image.thumbnail((args['long_edge'], args['long_edge']), Image.Resampling.LANCZOS)
+            image.save(path, 'JPEG', quality=85)
+            return {'path': str(path), 'ms': 0}
+        if cmd == 'snapshot_create':
+            if self.snapshot_fails:
+                raise FakeError('SNAPSHOT_FAILED')
+            self.snapshot = self.settings.copy()
+            return {'snapshot_id': 'snapshot-1'}
+        if cmd == 'snapshot_restore':
+            if self.needs_develop:
+                raise FakeError('NEEDS_DEVELOP')
+            if self.snapshot_not_found or args.get('snapshot_id') != 'snapshot-1' or not hasattr(self, 'snapshot'):
+                raise FakeError('SNAPSHOT_NOT_FOUND')
+            self.settings = self.snapshot.copy()
+            return {'readback': self.settings.copy()}
+        raise FakeError('UNKNOWN_COMMAND')
+
+
+class FakeError(Exception):
+    pass

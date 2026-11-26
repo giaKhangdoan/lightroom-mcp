@@ -135,3 +135,30 @@ def read_crs_xmp(path: str | Path) -> dict[str, str | list[float]]:
                     continue
             result.setdefault("crs:" + name, raw_value)
     return result
+
+
+def compose_side_by_side(reference, current):
+    """Return a JPEG of two images at equal height and at most 1024 pixels long."""
+    from io import BytesIO
+
+    pictures = [Image.fromarray(np.rint(load_image(path).rgb * 255).astype(np.uint8), 'RGB')
+                for path in (reference, current)]
+    height = min(p.height for p in pictures)
+    width = sum(p.width * height / p.height for p in pictures)
+    scale = min(1, 1024 / max(width, height))
+    height = max(1, int(height * scale))
+    pictures = [p.resize((max(1, int(p.width * height / p.height)), height), Image.Resampling.LANCZOS)
+                for p in pictures]
+    canvas = Image.new('RGB', (sum(p.width for p in pictures), height))
+    x = 0
+    for picture in pictures:
+        canvas.paste(picture, (x, 0))
+        x += picture.width
+    while True:
+        for quality in (80, 70, 60, 50, 40, 30):
+            output = BytesIO()
+            canvas.save(output, format='JPEG', quality=quality, optimize=True)
+            if output.tell() <= 200_000:
+                return output.getvalue()
+        canvas.thumbnail((max(1, int(canvas.width * .8)), max(1, int(canvas.height * .8))),
+                         Image.Resampling.LANCZOS)

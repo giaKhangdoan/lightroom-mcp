@@ -157,3 +157,35 @@ def test_srgb_to_lab_uses_d65_reference_values():
     assert np.allclose(lab[0], (100, 0, 0), atol=0.01)
     assert np.allclose(lab[1], (0, 0, 0), atol=0.01)
     assert np.allclose(lab[2], (53.24, 80.09, 67.20), atol=0.2)
+
+
+def test_composite_color_and_quality_loop(tmp_path, monkeypatch):
+    import numpy as np
+    from PIL import Image
+    from lr_style_mcp.imaging import compose_side_by_side, load_image
+    from io import BytesIO
+
+    rng = np.random.default_rng(2026)
+    noise = Image.fromarray(rng.integers(0, 256, (384, 512, 3), dtype=np.uint8))
+    large = tmp_path / 'large.png'
+    noise.resize((4000, 3000), Image.Resampling.NEAREST).save(large)
+    current = tmp_path / 'current.png'
+    noise.save(current)
+    attempts = []
+    save = Image.Image.save
+
+    def tracked(image, fp, format=None, **kwargs):
+        result = save(image, fp, format=format, **kwargs)
+        if format == 'JPEG':
+            attempts.append(fp.tell())
+        return result
+
+    monkeypatch.setattr(Image.Image, 'save', tracked)
+    result = compose_side_by_side(large, current)
+    assert attempts[0] > 200_000 and len(attempts) > 1
+    assert len(result) <= 200_000 and max(Image.open(BytesIO(result)).size) <= 1024
+    gray = tmp_path / 'gray16.png'
+    Image.fromarray(np.full((300, 300), 32768, dtype=np.uint16)).save(gray)
+    converted = load_image(gray).rgb[0, 0, 0]
+    composite = Image.open(BytesIO(compose_side_by_side(gray, gray)))
+    assert abs(np.asarray(composite)[50, 50, 0] / 255 - converted) < 0.02
