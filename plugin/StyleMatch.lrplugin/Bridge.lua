@@ -8,21 +8,20 @@ local app = import 'LrApplication'
 local date = import 'LrDate'
 local loggerFactory = import 'LrLogger'
 local json = require 'Json'
-local spike = require 'Spike'
+local commands = require 'Commands'
 
-if _G.styleMatchSpikeRunning then
-    return
-end
-_G.styleMatchSpikeRunning = true
-local logger = loggerFactory('StyleMatchSpike')
+local bridge = {}
+local token = uuid.generateUUID() .. uuid.generateUUID()
+local roaming = (os.getenv and os.getenv('APPDATA'))
+    or paths.child(paths.child(paths.getStandardFilePath('home'), 'AppData'), 'Roaming')
+local directory = paths.child(roaming, 'lr-style-mcp')
+local allowPath = paths.child(directory, 'allowed_catalogs.json')
+local logger = loggerFactory('StyleMatch')
 logger:enable('logfile')
+files.createAllDirectories(directory)
 local logDirectory = paths.child(paths.getStandardFilePath('documents'), 'LrClassicLogs')
 files.createAllDirectories(logDirectory)
-local logPath = paths.child(logDirectory, 'StyleMatchSpike-requests.log')
-local appdata = os.getenv and os.getenv('APPDATA')
-local roaming = paths.child(paths.child(paths.getStandardFilePath('home'), 'AppData'), 'Roaming')
-local directory = paths.child(appdata or roaming, 'lr-style-mcp')
-files.createAllDirectories(directory)
+local logPath = paths.child(logDirectory, 'StyleMatch-requests.log')
 
 local function write(path, data)
     local file = assert(io.open(path, 'wb'))
@@ -30,193 +29,233 @@ local function write(path, data)
     file:close()
 end
 
-local allowPath = paths.child(directory, 'allowed_catalogs.json')
 if not files.exists(allowPath) then
-    write(allowPath, json.encode({ 'E:\\lr-test\\StyleMatchTest.lrcat' }))
+    write(allowPath, json.encode({ 'E:\\lr-test\\StyleMatchTest\\StyleMatchTest.lrcat' }))
 end
-local token = uuid.generateUUID() .. uuid.generateUUID()
-write(paths.child(directory, 'bridge.json'), json.encode({
-    token = token,
-    receive_port = 58790,
-    send_port = 58791,
-}))
+
+local function normalizePath(path)
+    if type(path) ~= 'string' or path == '' then return nil end
+    return path:lower():gsub('/', '\\')
+end
 
 local function allowed()
     local file = io.open(allowPath, 'rb')
-    if not file then
-        return false
-    end
+    if not file then return false end
     local data = file:read('*a')
     file:close()
     local ok, list = pcall(json.decode, data)
-    if not ok or type(list) ~= 'table' then
-        return false
-    end
-    local catalogPath = app.activeCatalog():getPath():lower():gsub('/', '\\')
+    if not ok or type(list) ~= 'table' then return false end
+    local path = normalizePath(app.activeCatalog():getPath())
+    if not path then return false end
     for _, item in ipairs(list) do
-        if type(item) == 'string' and item:lower():gsub('/', '\\') == catalogPath then
-            return true
-        end
+        if normalizePath(item) == path then return true end
     end
     return false
 end
 
-local function logRequest(command, response, elapsed)
-    local status = response.error and ('error=' .. tostring(response.error)) or 'ok'
-    local line = string.format('cmd=%s %s ms=%.1f', tostring(command), status, elapsed)
-    line = line:gsub('[\r\n]', ' ')
-    logger:info(line)
-    local file = io.open(logPath, 'a')
-    if file then
-        file:write(line .. '\n')
-        file:close()
+local reads = { ping = true, get_selected_photo = true, get_settings = true, render_preview = true }
+local handlers = { ping = true, get_selected_photo = true, get_settings = true, set_settings = true,
+    render_preview = true, snapshot_create = true, snapshot_restore = true }
+
+local function dispatch(request)
+    if type(request) ~= 'table' then error('invalid request') end
+    if request.token ~= token then return { id = request.id, ok = false,
+        error = { code = 'UNAUTHORIZED', message = 'Unauthorized' } } end
+    local name = request.cmd
+    if not reads[name] and not allowed() then return { id = request.id, ok = false,
+        error = { code = 'CATALOG_NOT_ALLOWED', message = 'Catalog is not allowed' } } end
+    if not handlers[name] then return { id = request.id, ok = false,
+        error = { code = 'UNKNOWN_COMMAND', message = 'Unknown command' } } end
+    local ok, value = tasks.pcall(commands[name], request.args or {}, allowed)
+    if not ok then
+        local err = type(value) == 'table' and value or { code = 'INTERNAL_ERROR', message = tostring(value) }
+        return { id = request.id, ok = false, error = err }
     end
+    return { id = request.id, ok = true, result = value }
 end
 
-context.postAsyncTaskWithContext('StyleMatchBridge', function(functionContext)
-    local state = {
-        reqGen = 0,
-        sendGen = 0,
-        reqRebind = false,
-        sendRebind = false,
-        sendConnected = false,
-    }
-    local function bind(mode, generation)
-        local isRequest = mode == 'receive'
-        local function live()
-            return generation == (isRequest and state.reqGen or state.sendGen)
-        end
-        return socket.bind {
-            functionContext = functionContext,
-            plugin = _PLUGIN,
-            port = isRequest and 58790 or 58791,
-            mode = mode,
-            onConnected = function()
-                if not live() then
-                    return
-                end
-                if isRequest then
-                    state.sendConnected = false
-                    state.sendRebind = true
-                else
-                    state.sendConnected = true
-                end
-            end,
-            onMessage = function(_, message)
-                if not live() then
-                    return
-                end
-                tasks.startAsyncTask(function()
-                    local start = date.currentTime()
-                    local command = '<invalid>'
-                    local requestId
-                    local ok, response = tasks.pcall(function()
-                        local request = json.decode(message)
-                        assert(type(request) == 'table' and request.id ~= nil, 'missing id')
-                        requestId = request.id
-                        command = request.command
-                        if request.token ~= token then
-                            return { id = request.id, error = 'UNAUTHORIZED' }
-                        end
-                        if not spike.reads[command] and not allowed() then
-                            return { id = request.id, error = 'CATALOG_NOT_ALLOWED' }
-                        end
-                        local success, value = tasks.pcall(spike.handle, command, request.args or {})
-                        if not success then
-                            return { id = request.id, error = tostring(value) }
-                        end
-                        return { id = request.id, result = value }
-                    end)
-                    if not ok then
-                        response = { id = requestId, error = tostring(response) }
+local function logRequest(command, response, elapsed)
+    local line = string.format('cmd=%s status=%s ms=%.1f', tostring(command),
+        response.ok and 'ok' or tostring(response.error.code), elapsed):gsub('[\r\n]', ' ')
+    logger:info(line)
+    local file = io.open(logPath, 'a')
+    if file then file:write(line .. '\n'); file:close() end
+end
+
+function bridge.start()
+    if _G.styleMatchRunning then return end
+    token = uuid.generateUUID() .. uuid.generateUUID()
+    _G.styleMatchRunning = true
+    _G.styleMatchGeneration = (_G.styleMatchGeneration or 0) + 1
+    local instance = _G.styleMatchGeneration
+    context.postAsyncTaskWithContext('StyleMatchBridge', function(functionContext)
+        local started, failure = tasks.pcall(function()
+        local state = { reqGen = 1, sendGen = 1, busy = false, sendConnected = false, starting = true }
+        local function bind(mode, generation)
+            local isRequest = mode == 'receive'
+            local function live()
+                return _G.styleMatchGeneration == instance
+                    and generation == (isRequest and state.reqGen or state.sendGen)
+            end
+            return socket.bind {
+                functionContext = functionContext, plugin = _PLUGIN,
+                port = isRequest and state.recvPort or state.sendPort, mode = mode,
+                onConnected = function()
+                    if not live() then return end
+                    if state.probing then state[isRequest and 'reqReady' or 'sendReady'] = true end
+                    if isRequest then
+                        if not state.busy then state.sendConnected = false; state.sendRebind = true end
+                    else
+                        state.sendConnected = true
                     end
-                    logRequest(command, response, (date.currentTime() - start) * 1000)
-                    for _ = 1, 100 do
-                        if state.sendConnected and not state.sendRebind then
-                            break
-                        end
-                        tasks.sleep(0.05)
-                    end
-                    if state.sendConnected and state.sender then
-                        local encoded, payload = tasks.pcall(json.encode, response)
-                        if not encoded then
-                            local message = 'ENCODE: ' .. tostring(payload)
-                            local fallbackOk
-                            fallbackOk, payload = tasks.pcall(json.encode, {
-                                id = requestId, ok = false, error = message,
-                            })
-                            if not fallbackOk then
-                                logger:error('fallback encode error: ' .. tostring(payload))
-                                return
+                end,
+                onMessage = function(_, message)
+                    if not live() then return end
+                    if state.busy then
+                        local decoded, request = pcall(json.decode, message)
+                        if decoded and type(request) == 'table' and request.id ~= nil then
+                            local code = request.token == token and 'BUSY' or 'UNAUTHORIZED'
+                            local response = { id = request.id, ok = false,
+                                error = { code = code, message = code } }
+                            if state.sendConnected and state.sender then
+                                tasks.pcall(function() state.sender:send(json.encode(response) .. '\n') end)
                             end
                         end
-                        local sent, sendError = tasks.pcall(function()
-                            state.sender:send(payload .. '\n')
+                        return
+                    end
+                    state.busy = true
+                    state.rebindBeforeRequest = state.sendRebind
+                    tasks.startAsyncTask(function()
+                        local completed, failure = tasks.pcall(function()
+                        local start, request = date.currentTime(), nil
+                        local ok, response = tasks.pcall(function()
+                            request = json.decode(message)
+                            return dispatch(request)
                         end)
-                        if not sent then
-                            logger:error('send error: ' .. tostring(sendError))
+                        if not ok then
+                            response = { id = request and request.id, ok = false,
+                                error = { code = 'INTERNAL_ERROR', message = tostring(response) } }
                         end
-                    end
-                end)
-            end,
-            onClosed = function()
-                if live() then
-                    if isRequest then
-                        state.reqRebind = true
-                    else
-                        state.sendConnected = false
-                        state.sendRebind = true
-                    end
-                end
-            end,
-            onError = function(_, err)
-                if not live() then
-                    return
-                end
-                if tostring(err) == 'timeout' then
-                    if isRequest then
-                        state.reqReconnect = true
-                    else
-                        state.sendReconnect = true
-                    end
-                elseif isRequest then
-                    state.reqRebind = true
-                else
-                    state.sendConnected = false
-                    state.sendRebind = true
-                end
-            end,
-        }
-    end
-    state.reqGen = 1
-    state.sendGen = 1
-    state.receiver = bind('receive', 1)
-    state.sender = bind('send', 1)
-    while true do
-        for _, side in ipairs({ 'req', 'send' }) do
-            local key = side == 'req' and 'receiver' or 'sender'
-            local mode = side == 'req' and 'receive' or 'send'
-            if state[side .. 'Rebind'] then
-                state[side .. 'Rebind'] = false
-                state[side .. 'Reconnect'] = false
-                state[side .. 'Gen'] = state[side .. 'Gen'] + 1
-                if state[key] then
-                    pcall(function()
-                        state[key]:close()
+                        logRequest(request and request.cmd or '<invalid>', response,
+                            (date.currentTime() - start) * 1000)
+                        for _ = 1, 100 do
+                            if state.sendConnected and not state.sendRebind then break end
+                            tasks.sleep(0.05)
+                        end
+                        if state.sendConnected and state.sender then
+                            local encoded, payload = tasks.pcall(json.encode, response)
+                            if encoded then
+                                tasks.pcall(function() state.sender:send(payload .. '\n') end)
+                            else
+                                logger:error('encode error: ' .. tostring(payload))
+                            end
+                        end
+                        end)
+                        state.busy = false
+                        if not completed then logger:error('request error: ' .. tostring(failure)) end
                     end)
-                end
+                end,
+                onClosed = function()
+                    if live() then
+                        if isRequest then state.reqRebind = true
+                        else state.sendConnected = false; state.sendRebind = true end
+                    end
+                end,
+                onError = function(_, err)
+                    if not live() then return end
+                    local message = tostring(err):lower()
+                    if message:find('failed to open', 1, true) then
+                        state.pairFailed = tostring(err)
+                        return
+                    end
+                    if state.probing and message ~= 'timeout' then
+                        state.pairFailed = tostring(err)
+                        return
+                    end
+                    if message == 'timeout' then
+                        if state.probing then state[isRequest and 'reqReady' or 'sendReady'] = true end
+                        if isRequest then state.reqReconnect = true else state.sendReconnect = true end
+                    elseif isRequest then state.reqRebind = true
+                    else state.sendConnected = false; state.sendRebind = true end
+                end,
+            }
+        end
+        local function close(side)
+            if state[side] then pcall(function() state[side]:close() end); state[side] = nil end
+        end
+        local function bindPair(firstOffset)
+          for offset = firstOffset, 5 do
+            state.reqGen, state.sendGen = state.reqGen + 1, state.sendGen + 1
+            close('receiver'); close('sender')
+            state.recvPort, state.sendPort = 58790 + offset * 2, 58791 + offset * 2
+            state.pairFailed, state.reqReady, state.sendReady = nil, false, false
+            state.reqRebind, state.sendRebind = false, false
+            state.reqReconnect, state.sendReconnect, state.sendConnected = false, false, false
+            state.probing = true
+            local ok, err = tasks.pcall(function()
+                state.receiver = bind('receive', state.reqGen)
+                state.sender = bind('send', state.sendGen)
+            end)
+            if not ok then state.pairFailed = tostring(err) end
+            for _ = 1, 30 do
+                if state.pairFailed or (state.reqReady and state.sendReady) then break end
                 tasks.sleep(0.1)
-                state[key] = bind(mode, state[side .. 'Gen'])
-            elseif state[side .. 'Reconnect'] then
-                state[side .. 'Reconnect'] = false
-                local ok = tasks.pcall(function()
-                    state[key]:reconnect()
-                end)
-                if not ok then
-                    state[side .. 'Rebind'] = true
+            end
+            state.probing = false
+            if not state.pairFailed and state.receiver and state.sender
+                and state.reqReady and state.sendReady then
+                state.offset = offset
+                write(paths.child(directory, 'bridge.json'), json.encode({ recv_port = state.recvPort,
+                    send_port = state.sendPort, token = token, plugin_version = '0.4.0',
+                    started_at = os.time() }))
+                return true
+            end
+            logger:error('bind failed: ' .. tostring(state.pairFailed or 'readiness timeout'))
+          end
+          return false
+        end
+        if not bindPair(0) then error('No available Style Match port pair') end
+        while _G.styleMatchRunning and _G.styleMatchGeneration == instance do
+            if state.pairFailed and not state.busy then
+                if not bindPair(state.offset + 1) then error('No available Style Match port pair') end
+            end
+            for _, side in ipairs({ 'req', 'send' }) do
+                local key = side == 'req' and 'receiver' or 'sender'
+                local mode = side == 'req' and 'receive' or 'send'
+                if state[side .. 'Rebind'] and (not state.busy or
+                    (side == 'send' and state.rebindBeforeRequest)) then
+                    if side == 'send' then state.rebindBeforeRequest = false end
+                    state[side .. 'Rebind'] = false
+                    state[side .. 'Reconnect'] = false
+                    state[side .. 'Gen'] = state[side .. 'Gen'] + 1
+                    close(key)
+                    tasks.sleep(0.1)
+                    state[key] = bind(mode, state[side .. 'Gen'])
+                elseif state[side .. 'Reconnect'] and not state.busy then
+                    state[side .. 'Reconnect'] = false
+                    local ok = tasks.pcall(function() state[key]:reconnect() end)
+                    if not ok then state[side .. 'Rebind'] = true end
                 end
             end
+            tasks.sleep(0.1)
         end
-        tasks.sleep(0.1)
-    end
-end)
+        close('receiver'); close('sender')
+        end)
+        if not started then
+            if _G.styleMatchGeneration == instance then _G.styleMatchRunning = false end
+            local message = tostring(failure)
+            pcall(function() write(paths.child(directory, 'startup-error.txt'), message) end)
+            logger:error(message)
+            local dialogs = import 'LrDialogs'
+            dialogs.message('Style Match: startup error', message, 'critical')
+        end
+    end)
+end
+
+function bridge.stop()
+    _G.styleMatchRunning = false
+    _G.styleMatchGeneration = (_G.styleMatchGeneration or 0) + 1
+end
+bridge.dispatch = dispatch
+bridge.normalizePath = normalizePath
+return bridge

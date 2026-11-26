@@ -8,6 +8,20 @@ import numpy as np
 import run_spike
 from run_spike import Bridge
 
+
+def test_verify_plugin_records_each_result(tmp_path, monkeypatch):
+    import verify_plugin
+
+    monkeypatch.setattr(verify_plugin, '__file__', str(tmp_path / 'verify_plugin.py'))
+    def unavailable(*args, **kwargs):
+        raise RuntimeError('Lightroom unavailable')
+    monkeypatch.setattr(verify_plugin, 'ask', unavailable)
+    monkeypatch.setattr(verify_plugin, 'config', unavailable)
+    assert verify_plugin.verify_plugin() == 1
+    rows = [json.loads(line) for line in (tmp_path / 'out' / 'verify-plugin.jsonl').read_text(
+        encoding='utf-8').splitlines()]
+    assert len(rows) == 16 and all(row['status'] == 'FAIL' for row in rows)
+
 @pytest.fixture
 def fake_server():
     listeners=[]

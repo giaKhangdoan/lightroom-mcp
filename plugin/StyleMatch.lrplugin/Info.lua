@@ -1,10 +1,13 @@
--- Request log: Documents\LrClassicLogs\StyleMatchSpike-requests.log (Documents may be redirected).
 return {
     LrSdkVersion = 8.0,
     LrSdkMinimumVersion = 8.0,
-    LrToolkitIdentifier = 'com.lrstyle.spike',
-    LrPluginName = 'Style Match Spike',
-    LrForceInitPlugin = true,
+    LrToolkitIdentifier = 'com.lrstyle.match',
+    LrPluginName = 'Style Match',
+    VERSION = { major = 0, minor = 4, revision = 0, build = 0 },
+    -- Provider and shutdown hook may affect auto-start; if it still fails, test Modules versus Add.
+    LrPluginInfoProvider = 'PluginInfoProvider.lua',
     LrInitPlugin = 'Init.lua',
-    LrLibraryMenuItems = { { title = 'Style Match Spike', file = 'Init.lua' } },
+    LrShutdownPlugin = 'Shutdown.lua',
+    LrForceInitPlugin = true,
+    LrLibraryMenuItems = { { title = 'Style Match: status', file = 'Status.lua' } },
 }

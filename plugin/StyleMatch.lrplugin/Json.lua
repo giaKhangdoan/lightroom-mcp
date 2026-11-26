@@ -1,6 +1,9 @@
 local json = {}
 json.null = {}
 local arrayMarker = {}
+function json.array(value)
+    return setmetatable(value or {}, arrayMarker)
+end
 local escapes = {
     ['"'] = '\\"', ['\\'] = '\\\\', ['\b'] = '\\b', ['\f'] = '\\f',
     ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t',

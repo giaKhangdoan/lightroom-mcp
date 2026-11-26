@@ -39,9 +39,10 @@ class Bridge:
         self.request = self.response = self.reader = None
 
     def __enter__(self):
-        self.request = socket.create_connection(("127.0.0.1", self.config["receive_port"]), self.timeout)
+        port = self.config.get("recv_port", self.config.get("receive_port"))
+        self.request = socket.create_connection(("127.0.0.1", port), self.timeout)
         started = time.monotonic()
-        deadline = started + 5
+        deadline = started + min(self.timeout, 15 if "recv_port" in self.config else 5)
         last_error = None
         while time.monotonic() < deadline:
             try:
@@ -54,7 +55,7 @@ class Bridge:
                 payload = {
                     "id": request_id,
                     "token": self.config["token"],
-                    "command": "ping",
+                    ("cmd" if "recv_port" in self.config else "command"): "ping",
                     "args": {},
                 }
                 self.request.sendall((json.dumps(payload) + "\n").encode("utf-8"))
@@ -98,7 +99,8 @@ class Bridge:
     def call(self, command, _reconnect=True, **args):
         request_start = time.monotonic()
         request_id = uuid.uuid4().hex
-        payload = {"id": request_id, "token": self.config["token"], "command": command, "args": args}
+        field = "cmd" if "recv_port" in self.config else "command"
+        payload = {"id": request_id, "token": self.config["token"], field: command, "args": args}
         self.request.settimeout(self.timeout)
         try:
             self.request.sendall(
@@ -898,21 +900,28 @@ def experiment(bridge, name):
 
 def main():
     global EXPERIMENT, NO_STEPS
-    if sys.argv[1:] == ["--reconnect-child"]:
+    if sys.argv[1:] in (["--reconnect-child"], ["--verify-reconnect-child"]):
         config_path = Path(os.environ["APPDATA"]) / "lr-style-mcp" / "bridge.json"
         config = json.loads(config_path.read_text(encoding="utf-8"))
         client = Bridge(config).__enter__()
         print(json.dumps(client.call("ping"), ensure_ascii=False), flush=True)
+        if sys.argv[1:] == ["--verify-reconnect-child"]:
+            while True:
+                time.sleep(1)
         os._exit(0)
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "experiment",
-        choices=["guard", "d10", "d9", "d2", "d8", "d7", "d5", "d3", "d6", "d1"],
+        choices=["guard", "d10", "d9", "d2", "d8", "d7", "d5", "d3", "d6", "d1", "verify-plugin"],
     )
     parser.add_argument("--no-steps", action="store_true", help="d9: skip step probing")
     parser.add_argument("--resume", nargs="?", const="latest", help="D3 snapshot ID or D6 latest IDs")
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
+    if args.experiment == "verify-plugin":
+        from verify_plugin import verify_plugin
+
+        return verify_plugin()
     EXPERIMENT = args.experiment
     NO_STEPS = args.no_steps
     config = json.loads(
@@ -983,4 +992,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main() or 0)
