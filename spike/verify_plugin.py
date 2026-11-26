@@ -167,12 +167,16 @@ def verify_plugin(only=None):
                         time.sleep(min(1, max(0, deadline - time.monotonic())))
                         continue
                     assert ping['catalog_allowed'] is False, ping
-                    photo = selected(client)
-                    before = settings(client, photo)
-                    assert code(client, 'set_settings', photo_id=photo,
+                    # The other catalog may be empty; the guard runs before photo lookup, so a fake id
+                    # must still be refused with CATALOG_NOT_ALLOWED.
+                    photo = request(client, 'get_selected_photo').get('result', {}).get('photo_id')
+                    before = settings(client, photo) if photo else None
+                    target = photo or 'guard-test-no-photo'
+                    assert code(client, 'set_settings', photo_id=target,
                                 settings={'Exposure2012': 2}) == 'CATALOG_NOT_ALLOWED'
-                    assert code(client, 'snapshot_create', photo_id=photo, name='guard') == 'CATALOG_NOT_ALLOWED'
-                    assert settings(client, photo) == before
+                    assert code(client, 'snapshot_create', photo_id=target, name='guard') == 'CATALOG_NOT_ALLOWED'
+                    if photo:
+                        assert settings(client, photo) == before
                     break
             except (OSError, TimeoutError) as exc:
                 seen.append({'exception': f'{type(exc).__name__}: {exc}'})
