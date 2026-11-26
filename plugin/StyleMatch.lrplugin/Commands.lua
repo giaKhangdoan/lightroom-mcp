@@ -177,7 +177,9 @@ function commands.set_settings(args, allowed)
     end
     if next(values) then
         local writeValues = plain(values)
-        if isRaw and (values.Temperature ~= nil or values.Tint ~= nil) then
+        -- Lightroom ignores WB edits while WhiteBalance is 'As Shot', for RAW and non-raw alike.
+        if values.Temperature ~= nil or values.Tint ~= nil
+            or values.IncrementalTemperature ~= nil or values.IncrementalTint ~= nil then
             writeValues.WhiteBalance = 'Custom'
         end
         for key in pairs(values) do
@@ -190,7 +192,9 @@ function commands.set_settings(args, allowed)
     local actual, pending
     local function readbackMatches(key, value)
         if not matches(actual[key], value, keyTable.keys[key].step / 2) then return false end
-        if isRaw and (key == 'Temperature' or key == 'Tint') and actual.WhiteBalance ~= 'Custom' then
+        local wbKey = key == 'Temperature' or key == 'Tint'
+            or key == 'IncrementalTemperature' or key == 'IncrementalTint'
+        if wbKey and actual.WhiteBalance ~= 'Custom' then
             return false
         end
         return keyTable.keys[key].type ~= 'array' or actual.ToneCurveName2012 == 'Custom'

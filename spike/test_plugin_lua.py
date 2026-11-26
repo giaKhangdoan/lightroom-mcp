@@ -420,3 +420,30 @@ def test_snapshot_readback_waits_for_delayed_restore(tmp_path):
             cmd = 'snapshot_restore', args = {photo_id = 'a', snapshot_id = '1'}})
         assert(response.ok and response.result.readback.Exposure2012 == 1 and now >= 1.3)
     """)
+
+
+def test_non_raw_wb_write_sets_custom_white_balance(tmp_path):
+    # Real LrC 13 run: IncrementalTemperature on a TIFF stayed 0 while WhiteBalance was 'As Shot'.
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local current = {IncrementalTemperature = 0, IncrementalTint = 0, WhiteBalance = 'As Shot'}
+        local photo = {
+            getRawMetadata = function(_, key) return ({ uuid = 'a', fileFormat = 'TIFF' })[key] end,
+            getFormattedMetadata = function() return 'chart.tif' end,
+            getDevelopSettings = function() return current end,
+            applyDevelopSettings = function(_, values)
+                if values.WhiteBalance == 'Custom' then
+                    for key, value in pairs(values) do current[key] = value end
+                end
+            end,
+        }
+        catalog.getTargetPhoto = function() return photo end
+        catalog.getTargetPhotos = function() return {photo} end
+        catalog.findPhotoByUuid = function(_, id) if id == 'a' then return photo end end
+        catalog.withWriteAccessDo = function(_, _, fn) fn(); return 'executed' end
+        local bridge = require 'Bridge'
+        local result = bridge.dispatch({id = 1, token = 'test-uuidtest-uuid', cmd = 'set_settings',
+            args = {photo_id = 'a', settings = {IncrementalTemperature = 10}}})
+        assert(result.ok and #result.result.failed == 0, 'WB write failed')
+        assert(current.WhiteBalance == 'Custom' and current.IncrementalTemperature == 10)
+    """)
