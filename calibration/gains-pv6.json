@@ -40,9 +40,7 @@
         true,
         true
       ],
-      "median_l": 0.16549339294433593,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": 0.16549339294433593
     },
     "IncrementalTint": {
       "base": {
@@ -82,9 +80,7 @@
         true,
         true
       ],
-      "median_l": -0.043243408203125,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": -0.043243408203125
     },
     "SplitToningShadowHue": {
       "base": {
@@ -127,9 +123,7 @@
         true,
         true
       ],
-      "median_l": -0.0003787994384765625,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": -0.0003787994384765625
     },
     "SplitToningShadowSaturation": {
       "base": {
@@ -169,9 +163,7 @@
         true,
         true
       ],
-      "median_l": 0.004012298583984375,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": 0.004012298583984375
     },
     "ColorGradeMidtoneHue": {
       "base": {
@@ -254,9 +246,7 @@
         true,
         true
       ],
-      "median_l": -0.0415740966796875,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": -0.0415740966796875
     },
     "SplitToningHighlightHue": {
       "base": {
@@ -385,9 +375,7 @@
         true,
         true
       ],
-      "median_l": -0.0038448333740234374,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": -0.0038448333740234374
     },
     "ColorGradeBlending": {
       "base": {
@@ -475,9 +463,7 @@
         true,
         true
       ],
-      "median_l": 0.16549339294433593,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": 0.16549339294433593
     },
     "IncrementalTint": {
       "base": {
@@ -517,9 +503,7 @@
         true,
         true
       ],
-      "median_l": -0.043243408203125,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": -0.043243408203125
     },
     "SplitToningShadowHue": {
       "base": {
@@ -562,9 +546,7 @@
         true,
         true
       ],
-      "median_l": -0.0003787994384765625,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": -0.0003787994384765625
     },
     "SplitToningShadowSaturation": {
       "base": {
@@ -604,9 +586,7 @@
         true,
         true
       ],
-      "median_l": 0.004012298583984375,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": 0.004012298583984375
     },
     "ColorGradeMidtoneHue": {
       "base": {
@@ -689,9 +669,7 @@
         true,
         true
       ],
-      "median_l": -0.0415740966796875,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": -0.0415740966796875
     },
     "SplitToningHighlightHue": {
       "base": {
@@ -820,9 +798,7 @@
         true,
         true
       ],
-      "median_l": -0.0038448333740234374,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": -0.0038448333740234374
     },
     "ColorGradeBlending": {
       "base": {
@@ -910,9 +886,7 @@
         true,
         true
       ],
-      "median_l": 0.16549339294433593,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": 0.16549339294433593
     },
     "IncrementalTint": {
       "base": {
@@ -952,9 +926,7 @@
         true,
         true
       ],
-      "median_l": -0.043243408203125,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": -0.043243408203125
     },
     "SplitToningShadowHue": {
       "base": {
@@ -997,9 +969,7 @@
         true,
         true
       ],
-      "median_l": -0.0003787994384765625,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": -0.0003787994384765625
     },
     "SplitToningShadowSaturation": {
       "base": {
@@ -1039,9 +1009,7 @@
         true,
         true
       ],
-      "median_l": 0.004012298583984375,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": 0.004012298583984375
     },
     "ColorGradeMidtoneHue": {
       "base": {
@@ -1124,9 +1092,7 @@
         true,
         true
       ],
-      "median_l": -0.0415740966796875,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": -0.0415740966796875
     },
     "SplitToningHighlightHue": {
       "base": {
@@ -1255,9 +1221,7 @@
         true,
         true
       ],
-      "median_l": -0.0038448333740234374,
-      "reason": "Chuyển giao chưa kiểm chứng: ảnh thật thiếu bin trung tính",
-      "verified": false
+      "median_l": -0.0038448333740234374
     },
     "ColorGradeBlending": {
       "base": {
@@ -1511,8 +1475,8 @@
           "absolute_difference": null,
           "relative_difference": null,
           "in_session": false,
-          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)",
-          "verified": false
+          "verified": false,
+          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)"
         },
         "SplitToningShadowSaturation": {
           "gain": {
@@ -1566,8 +1530,8 @@
           "absolute_difference": null,
           "relative_difference": null,
           "in_session": false,
-          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)",
-          "verified": false
+          "verified": false,
+          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)"
         },
         "ColorGradeMidtoneSat": {
           "gain": {
@@ -1621,8 +1585,8 @@
           "absolute_difference": null,
           "relative_difference": null,
           "in_session": false,
-          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)",
-          "verified": false
+          "verified": false,
+          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)"
         },
         "SplitToningBalance": {
           "gain": {
@@ -1682,8 +1646,8 @@
           "absolute_difference": null,
           "relative_difference": null,
           "in_session": false,
-          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)",
-          "verified": false
+          "verified": false,
+          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)"
         },
         "Temperature": {
           "gain": {
@@ -1837,8 +1801,8 @@
           "absolute_difference": null,
           "relative_difference": null,
           "in_session": false,
-          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)",
-          "verified": false
+          "verified": false,
+          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)"
         },
         "SplitToningShadowSaturation": {
           "gain": {
@@ -1892,8 +1856,8 @@
           "absolute_difference": null,
           "relative_difference": null,
           "in_session": false,
-          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)",
-          "verified": false
+          "verified": false,
+          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)"
         },
         "ColorGradeMidtoneSat": {
           "gain": {
@@ -1947,8 +1911,8 @@
           "absolute_difference": null,
           "relative_difference": null,
           "in_session": false,
-          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)",
-          "verified": false
+          "verified": false,
+          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)"
         },
         "SplitToningBalance": {
           "gain": {
@@ -2008,8 +1972,8 @@
           "absolute_difference": null,
           "relative_difference": null,
           "in_session": false,
-          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)",
-          "verified": false
+          "verified": false,
+          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)"
         },
         "IncrementalTemperature": {
           "gain": {
@@ -2063,8 +2027,8 @@
           "absolute_difference": null,
           "relative_difference": null,
           "in_session": false,
-          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)",
-          "verified": false
+          "verified": false,
+          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)"
         },
         "IncrementalTint": {
           "gain": {
@@ -2118,8 +2082,8 @@
           "absolute_difference": null,
           "relative_difference": null,
           "in_session": false,
-          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)",
-          "verified": false
+          "verified": false,
+          "reason": "Không đủ bin trung tính tin cậy để so sánh; giữ hệ số chart (chưa kiểm chứng)"
         }
       }
     }
