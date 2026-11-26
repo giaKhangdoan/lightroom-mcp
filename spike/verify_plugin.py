@@ -315,8 +315,10 @@ def verify_plugin(only=None):
         ask('Chọn ảnh offline CÓ Smart Preview')
         with Bridge(config()) as client:
             info = call(client, 'get_selected_photo')
+            # LrC 13 exposes no smart-preview metadata (always null); a successful export of an
+            # offline photo is the proof that its Smart Preview works (spike D10).
             print('has_smart_preview:', info['has_smart_preview'], flush=True)
-            assert info['has_smart_preview'] is True
+            assert info['source_missing'] is True, 'ảnh này không offline'
             result = call(client, 'render_preview', photo_id=info['photo_id'],
                           long_edge=512, out_dir=str(OUT))
             assert Path(result['path']).is_file()

@@ -922,7 +922,7 @@ def main():
         config_path = Path(os.environ["APPDATA"]) / "lr-style-mcp" / "bridge.json"
         config = json.loads(config_path.read_text(encoding="utf-8"))
         client = Bridge(config).__enter__()
-        print(json.dumps(client.call("ping"), ensure_ascii=False), flush=True)
+        print(json.dumps(client.call("ping")), flush=True)  # ASCII-safe: child stdout may be cp1252
         if sys.argv[1:] == ["--verify-reconnect-child"]:
             while True:
                 time.sleep(1)
