@@ -92,14 +92,15 @@ def stubbed_runtime(tmp_path):
             LrDate = { currentTime = function() return now end },
             LrSocket = { bind = function(options)
                 if occupied and options.port == 58790 then
-                    pending[#pending + 1] = { at = now + 0.7,
-                        callback = function() options.onError(nil, 'failed to open') end }
-                else
-                    options.onError(nil, 'timeout')
-                    if late_failure and options.port == 58790 then
-                        pending[#pending + 1] = { at = now + 0.7,
-                            callback = function() options.onError(nil, 'failed to open') end }
-                    end
+                    options.onError(nil, 'failed to open')
+                elseif late_failure and options.port == 58790 then
+                    pending[#pending + 1] = { at = now + 2.2,
+                        callback = function()
+                            local file = assert(io.open(test_root .. '/lr-style-mcp/bridge.json', 'rb'))
+                            initial_config = file:read('*a')
+                            file:close()
+                            options.onError(nil, 'failed to open')
+                        end }
                 end
                 return { close = function() end, reconnect = function() end }
             end },
@@ -112,7 +113,7 @@ def stubbed_runtime(tmp_path):
     return lua
 
 
-def test_init_loads_bridge_and_writes_config(tmp_path):
+def test_init_accepts_silent_sockets_and_writes_config(tmp_path):
     lua = stubbed_runtime(tmp_path)
     lua.execute((PLUGIN / "Init.lua").read_text(encoding="utf-8"))
     assert lua.globals().scheduled is not None
@@ -136,6 +137,7 @@ def test_late_bind_failure_rewrites_config(tmp_path):
     lua.globals().late_failure = True
     lua.execute((PLUGIN / 'Init.lua').read_text(encoding='utf-8'))
     lua.globals().scheduled(lua.table())
+    assert json.loads(lua.globals().initial_config)['recv_port'] == 58790
     config = json.loads((tmp_path / 'lr-style-mcp' / 'bridge.json').read_text(encoding='utf-8'))
     assert (config['recv_port'], config['send_port']) == (58792, 58793)
 
@@ -329,38 +331,73 @@ def test_raw_curves_and_snapshot_gate_errors(tmp_path):
     """)
 
 
-def test_busy_reply_and_cleanup_after_handler_failure(tmp_path):
+def test_overlapping_messages_are_processed_in_order(tmp_path):
     lua = stubbed_runtime(tmp_path)
     lua.execute("""
         local json = require 'Json'
         local receiver, sender, queue, replies = nil, nil, {}, {}
+        local now, triggered = 0, false
         modules.LrSocket.bind = function(options)
             if options.mode == 'receive' then receiver = options else sender = options end
-            options.onError(nil, 'timeout')
+            return {close = function() end, reconnect = function() end,
+                send = function(_, value) replies[#replies + 1] = json.decode(value) end}
+        end
+        modules.LrTasks.startAsyncTask = function(fn) queue[#queue + 1] = fn end
+        modules.LrTasks.sleep = function(t)
+            now = now + t
+            if not triggered and now >= 1.6 then
+                triggered = true
+                sender.onConnected()
+                for id = 1, 2 do
+                    receiver.onMessage(nil, json.encode({id = id, token = 'test-uuidtest-uuid', cmd = 'ping'}))
+                end
+                assert(#queue == 1 and #replies == 0)
+                table.remove(queue, 1)()
+                assert(#replies == 2 and replies[1].id == 1 and replies[2].id == 2)
+                assert(replies[1].ok and replies[1].result.catalog_allowed)
+                assert(replies[2].ok and replies[2].result.catalog_allowed)
+                _G.styleMatchRunning = false
+            end
+        end
+        require('Bridge').start()
+        scheduled({})
+        assert(triggered)
+    """)
+
+
+def test_queued_message_runs_after_handler_failure(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local json = require 'Json'
+        local receiver, sender, queue, replies = nil, nil, {}, {}
+        local now, triggered, failLog = 0, false, true
+        modules.LrSocket.bind = function(options)
+            if options.mode == 'receive' then receiver = options else sender = options end
             return {close = function() end, reconnect = function() end,
                 send = function(_, value) replies[#replies + 1] = json.decode(value) end}
         end
         modules.LrLogger = function() return {enable = function() end,
-            info = function() error('log failed') end, error = function() end} end
+            info = function() if failLog then failLog = false; error('log failed') end end,
+            error = function() end} end
         modules.LrTasks.startAsyncTask = function(fn) queue[#queue + 1] = fn end
-        modules.LrTasks.sleep = function()
-            sender.onConnected()
-            local function msg(id, token)
-                receiver.onMessage(nil, json.encode({id = id, token = token, cmd = 'ping'}))
+        modules.LrTasks.sleep = function(t)
+            now = now + t
+            if not triggered and now >= 1.6 then
+                triggered = true
+                sender.onConnected()
+                for id = 1, 2 do
+                    receiver.onMessage(nil, json.encode({id = id, token = 'test-uuidtest-uuid', cmd = 'ping'}))
+                end
+                table.remove(queue, 1)()
+                assert(#replies == 1 and replies[1].id == 2 and replies[1].ok)
+                receiver.onMessage(nil, json.encode({id = 3, token = 'test-uuidtest-uuid', cmd = 'ping'}))
+                assert(#queue == 1, 'busy was not cleared after a task error')
+                _G.styleMatchRunning = false
             end
-            msg(1, 'test-uuidtest-uuid')
-            msg(2, 'test-uuidtest-uuid')
-            assert(replies[1].id == 2 and replies[1].error.code == 'BUSY')
-            msg(3, 'bad')
-            assert(replies[2].id == 3 and replies[2].error.code == 'UNAUTHORIZED')
-            local first = table.remove(queue, 1)
-            first()
-            msg(4, 'test-uuidtest-uuid')
-            assert(#queue == 1, 'busy was not cleared after a task error')
-            _G.styleMatchRunning = false
         end
         require('Bridge').start()
         scheduled({})
+        assert(triggered)
     """)
 
 

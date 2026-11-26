@@ -177,3 +177,47 @@ def test_handshake_survives_response_rebind():
         request_listener.close()
         thread.join(timeout=2)
     assert not failures
+
+
+def test_handshake_discards_late_ping_replies():
+    request_listener = socket.socket()
+    response_listener = socket.socket()
+    request_listener.bind(('127.0.0.1', 0))
+    response_listener.bind(('127.0.0.1', 0))
+    request_listener.listen()
+    response_listener.listen()
+    response_listener.settimeout(3)
+    config = {'recv_port': request_listener.getsockname()[1],
+              'send_port': response_listener.getsockname()[1], 'token': 'token'}
+    failures = []
+
+    def server():
+        try:
+            request, _ = request_listener.accept()
+            old_response, _ = response_listener.accept()
+            with request, old_response, request.makefile('rb') as reader:
+                first = json.loads(reader.readline())
+                time.sleep(.6)
+                response, _ = response_listener.accept()
+                with response:
+                    second = json.loads(reader.readline())
+                    replies = [{'id': first['id'], 'ok': True, 'result': {'stale': True}},
+                               {'id': second['id'], 'ok': True, 'result': {'handshake': True}}]
+                    response.sendall(''.join(json.dumps(item) + '\n' for item in replies).encode())
+                    command = json.loads(reader.readline())
+                    replies = [{'id': second['id'], 'ok': True, 'result': {'stale': True}},
+                               {'id': command['id'], 'ok': True, 'result': {'value': 42}}]
+                    response.sendall(''.join(json.dumps(item) + '\n' for item in replies).encode())
+        except Exception as exc:
+            failures.append(exc)
+
+    thread = threading.Thread(target=server, daemon=True)
+    thread.start()
+    try:
+        with Bridge(config, timeout=3) as bridge:
+            assert bridge.call('get_settings', photo_id='a')['result'] == {'value': 42}
+    finally:
+        request_listener.close()
+        response_listener.close()
+        thread.join(timeout=3)
+    assert not thread.is_alive() and not failures

@@ -90,7 +90,7 @@ function bridge.start()
     local instance = _G.styleMatchGeneration
     context.postAsyncTaskWithContext('StyleMatchBridge', function(functionContext)
         local started, failure = tasks.pcall(function()
-        local state = { reqGen = 1, sendGen = 1, busy = false, sendConnected = false, starting = true }
+        local state = { reqGen = 1, sendGen = 1, busy = false, sendConnected = false, queue = {} }
         local function bind(mode, generation)
             local isRequest = mode == 'receive'
             local function live()
@@ -102,7 +102,6 @@ function bridge.start()
                 port = isRequest and state.recvPort or state.sendPort, mode = mode,
                 onConnected = function()
                     if not live() then return end
-                    if state.probing then state[isRequest and 'reqReady' or 'sendReady'] = true end
                     if isRequest then
                         if not state.busy then state.sendConnected = false; state.sendRebind = true end
                     else
@@ -111,21 +110,14 @@ function bridge.start()
                 end,
                 onMessage = function(_, message)
                     if not live() then return end
-                    if state.busy then
-                        local decoded, request = pcall(json.decode, message)
-                        if decoded and type(request) == 'table' and request.id ~= nil then
-                            local code = request.token == token and 'BUSY' or 'UNAUTHORIZED'
-                            local response = { id = request.id, ok = false,
-                                error = { code = code, message = code } }
-                            if state.sendConnected and state.sender then
-                                tasks.pcall(function() state.sender:send(json.encode(response) .. '\n') end)
-                            end
-                        end
-                        return
-                    end
+                    state.queue[#state.queue + 1] = message
+                    if state.busy then return end
                     state.busy = true
                     state.rebindBeforeRequest = state.sendRebind
                     tasks.startAsyncTask(function()
+                      local workerOk, workerError = tasks.pcall(function()
+                      while #state.queue > 0 do
+                        local message = table.remove(state.queue, 1)
                         local completed, failure = tasks.pcall(function()
                         local start, request = date.currentTime(), nil
                         local ok, response = tasks.pcall(function()
@@ -151,8 +143,15 @@ function bridge.start()
                             end
                         end
                         end)
-                        state.busy = false
-                        if not completed then logger:error('request error: ' .. tostring(failure)) end
+                        if not completed then
+                            pcall(function() logger:error('request error: ' .. tostring(failure)) end)
+                        end
+                      end
+                      end)
+                      state.busy = false
+                      if not workerOk then
+                          pcall(function() logger:error('queue error: ' .. tostring(workerError)) end)
+                      end
                     end)
                 end,
                 onClosed = function()
@@ -168,12 +167,7 @@ function bridge.start()
                         state.pairFailed = tostring(err)
                         return
                     end
-                    if state.probing and message ~= 'timeout' then
-                        state.pairFailed = tostring(err)
-                        return
-                    end
                     if message == 'timeout' then
-                        if state.probing then state[isRequest and 'reqReady' or 'sendReady'] = true end
                         if isRequest then state.reqReconnect = true else state.sendReconnect = true end
                     elseif isRequest then state.reqRebind = true
                     else state.sendConnected = false; state.sendRebind = true end
@@ -188,29 +182,26 @@ function bridge.start()
             state.reqGen, state.sendGen = state.reqGen + 1, state.sendGen + 1
             close('receiver'); close('sender')
             state.recvPort, state.sendPort = 58790 + offset * 2, 58791 + offset * 2
-            state.pairFailed, state.reqReady, state.sendReady = nil, false, false
+            state.pairFailed = nil
             state.reqRebind, state.sendRebind = false, false
             state.reqReconnect, state.sendReconnect, state.sendConnected = false, false, false
-            state.probing = true
             local ok, err = tasks.pcall(function()
                 state.receiver = bind('receive', state.reqGen)
                 state.sender = bind('send', state.sendGen)
             end)
             if not ok then state.pairFailed = tostring(err) end
-            for _ = 1, 30 do
-                if state.pairFailed or (state.reqReady and state.sendReady) then break end
+            for _ = 1, 15 do
+                if state.pairFailed then break end
                 tasks.sleep(0.1)
             end
-            state.probing = false
-            if not state.pairFailed and state.receiver and state.sender
-                and state.reqReady and state.sendReady then
+            if not state.pairFailed and state.receiver and state.sender then
                 state.offset = offset
                 write(paths.child(directory, 'bridge.json'), json.encode({ recv_port = state.recvPort,
                     send_port = state.sendPort, token = token, plugin_version = '0.4.0',
                     started_at = os.time() }))
                 return true
             end
-            logger:error('bind failed: ' .. tostring(state.pairFailed or 'readiness timeout'))
+            logger:error('bind failed: ' .. tostring(state.pairFailed or 'socket bind returned nil'))
           end
           return false
         end
