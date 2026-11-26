@@ -39,11 +39,28 @@ class Bridge:
         self.request = self.response = self.reader = None
 
     def __enter__(self):
+        for attempt in range(2):
+            try:
+                return self._connect_once()
+            except OSError:
+                self.__exit__(None, None, None)
+                if attempt == 1:
+                    raise
+
+    def _connect_once(self):
         port = self.config.get("recv_port", self.config.get("receive_port"))
-        self.request = socket.create_connection(("127.0.0.1", port), self.timeout)
         started = time.monotonic()
-        deadline = started + min(self.timeout, 15 if "recv_port" in self.config else 5)
+        deadline = started + min(self.timeout, 15)
         last_error = None
+        while self.request is None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ConnectionError(f"Lightroom request handshake failed: {last_error}")
+            try:
+                self.request = socket.create_connection(("127.0.0.1", port), min(0.5, remaining))
+            except OSError as exc:
+                last_error = exc
+                time.sleep(min(0.1, max(0, deadline - time.monotonic())))
         while time.monotonic() < deadline:
             try:
                 self.response = socket.create_connection(
@@ -95,6 +112,7 @@ class Bridge:
             self.response.close()
         if self.request:
             self.request.close()
+        self.reader = self.response = self.request = None
 
     def call(self, command, _reconnect=True, **args):
         request_start = time.monotonic()
@@ -916,12 +934,15 @@ def main():
     )
     parser.add_argument("--no-steps", action="store_true", help="d9: skip step probing")
     parser.add_argument("--resume", nargs="?", const="latest", help="D3 snapshot ID or D6 latest IDs")
+    parser.add_argument("--only", action="append", help="verify-plugin: chỉ chạy check có chứa chuỗi này")
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     if args.experiment == "verify-plugin":
         from verify_plugin import verify_plugin
 
-        return verify_plugin()
+        return verify_plugin(args.only)
+    if args.only:
+        parser.error("--only chỉ dùng với verify-plugin")
     EXPERIMENT = args.experiment
     NO_STEPS = args.no_steps
     config = json.loads(
@@ -989,6 +1010,69 @@ def main():
     print(json.dumps(record, ensure_ascii=False, indent=2))
     with (OUT / "results.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def test_handshake_retries_entire_connection(monkeypatch):
+    attempts = []
+    bridge = Bridge({"recv_port": 1, "send_port": 2, "token": "test"})
+
+    def connect_once():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise ConnectionError("first handshake failed")
+        return bridge
+
+    monkeypatch.setattr(bridge, "_connect_once", connect_once)
+    assert bridge.__enter__() is bridge and len(attempts) == 2
+
+
+def test_handshake_retries_refused_request_socket(monkeypatch):
+    sent = []
+    attempts = []
+
+    class FakeRequest:
+        def sendall(self, payload):
+            sent.append(json.loads(payload))
+
+        def close(self):
+            pass
+
+    class FakeResponse:
+        def settimeout(self, timeout):
+            pass
+
+        def makefile(self, mode):
+            return self
+
+        def readline(self):
+            return (json.dumps({'id': sent[-1]['id'], 'ok': True, 'result': {}}) + '\n').encode()
+
+        def close(self):
+            pass
+
+    def connect(address, timeout):
+        if address[1] == 1:
+            attempts.append(1)
+            if len(attempts) < 3:
+                raise ConnectionRefusedError('not listening yet')
+            return FakeRequest()
+        return FakeResponse()
+
+    monkeypatch.setattr(socket, 'create_connection', connect)
+    monkeypatch.setattr(time, 'sleep', lambda seconds: None)
+    with Bridge({'recv_port': 1, 'send_port': 2, 'token': 'test'}, timeout=1):
+        assert len(attempts) == 3 and sent
+
+
+def test_verify_only_cli_is_repeatable(monkeypatch, tmp_path):
+    import verify_plugin
+
+    observed = []
+    monkeypatch.setattr(sys, "argv", ["run_spike.py", "verify-plugin", "--only", "29 key", "--only", "offline"])
+    monkeypatch.setattr(verify_plugin, "verify_plugin", lambda only: observed.extend(only) or 0)
+    monkeypatch.setattr(sys.modules[__name__], "OUT", tmp_path)
+    assert main() == 0
+    assert observed == ["29 key", "offline"]
 
 
 if __name__ == "__main__":

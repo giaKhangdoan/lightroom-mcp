@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,21 +19,52 @@ from run_spike import Bridge, ask, lab
 
 CONFIG = Path(os.environ.get('APPDATA', '')) / 'lr-style-mcp' / 'bridge.json'
 OUT = Path(os.environ.get('TEMP', '.')) / 'lr-style-mcp' / 'Ảnh thử'
+TEST_CATALOG = r'E:\lr-test\StyleMatchTest\StyleMatchTest.lrcat'
+_trace = None
 
 
 def config():
     return json.loads(CONFIG.read_text(encoding='utf-8'))
 
 
+def request(client, command, **args):
+    try:
+        reply = client.call(command, **args)
+    except Exception as exc:
+        if _trace is not None:
+            failure = {'exception': f'{type(exc).__name__}: {exc}'}
+            _trace['response'] = failure
+            if command == 'get_selected_photo':
+                _trace['selection_response'] = failure
+                _trace['selections'].append(failure)
+        if command == 'get_selected_photo':
+            print('Không đọc được ảnh đang chọn:', exc, flush=True)
+        raise
+    if _trace is not None:
+        _trace['response'] = reply
+    if command == 'get_selected_photo':
+        info = reply.get('result') if reply.get('ok') else None
+        if info is not None:
+            print(f"Ảnh đang chọn: {info.get('file_name')} (is_raw={info.get('is_raw')}, "
+                  f"source_missing={info.get('source_missing')})", flush=True)
+        else:
+            print('Không đọc được ảnh đang chọn:', reply, flush=True)
+        if _trace is not None:
+            _trace['selections'].append(reply)
+            _trace['selection_response'] = reply
+            _trace['selected_file_name'] = info.get('file_name') if info else None
+    return reply
+
+
 def call(client, command, **args):
-    reply = client.call(command, **args)
+    reply = request(client, command, **args)
     if not reply.get('ok'):
         raise AssertionError(reply.get('error'))
     return reply['result']
 
 
 def code(client, command, **args):
-    reply = client.call(command, **args)
+    reply = request(client, command, **args)
     assert reply.get('ok') is False, reply
     return reply['error']['code']
 
@@ -62,32 +94,44 @@ def preserved(client, photo_id):
             target = None
         if target != photo_id:
             ask('Chọn lại ảnh thử ban đầu và bấm D trong Lightroom để khôi phục')
+            assert selected(client) == photo_id, 'Ảnh đã chọn không phải ảnh thử ban đầu'
         call(client, 'snapshot_restore', photo_id=photo_id, snapshot_id=snapshot)
 
 
-def verify_plugin():
+def verify_plugin(only=None):
+    global _trace
     failures = []
     rows = []
     log_path = Path(__file__).resolve().parent / 'out' / 'verify-plugin.jsonl'
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
     def check(label, action):
+        global _trace
+        if only and not any(part.casefold() in label.casefold() for part in only):
+            return
+        _trace = {'selected_file_name': None, 'selection_response': None, 'selections': [], 'response': None}
         detail = ''
         try:
             action()
             status = 'PASS'
         except Exception as exc:
             failures.append(label)
-            status, detail = 'FAIL', str(exc)
+            status = 'FAIL'
+            frame = traceback.extract_tb(exc.__traceback__)[-1]
+            cause = str(exc).strip() or frame.line or 'Không có chi tiết lỗi'
+            detail = f'{type(exc).__name__}: {cause} ({Path(frame.filename).name}:{frame.lineno})'
+            if _trace['response'] is None:
+                _trace['response'] = {'exception': detail}
         rows.append(label)
         print(status + ' ' + label + (': ' + detail if detail else ''), flush=True)
         with log_path.open('a', encoding='utf-8') as log:
-            entry = {'check': label, 'status': status, 'detail': detail}
+            entry = {'check': label, 'status': status, 'detail': detail, **_trace}
             log.write(json.dumps(entry, ensure_ascii=False) + '\n')
+        _trace = None
 
     print('Chuẩn bị: catalog thử, bản sao RAW và JPEG, ảnh A và B, ảnh offline không có Smart Preview,\n'
           'ảnh offline có Smart Preview và ảnh lớn để xuất 4096 px. Tắt ghi XMP tự động.\n'
-          'Gỡ plugin cũ, thêm lại plugin trong Plug-in Manager và khởi động lại Lightroom.\n'
+          'Nếu plugin đã cài, không cần khởi động lại Lightroom để chạy script này.\n'
           'Nếu chưa chạy, bấm Library → Plug-in Extras → Style Match: status.', flush=True)
 
     def port_fallback():
@@ -105,15 +149,37 @@ def verify_plugin():
     check('Cổng dự phòng và bridge.json', port_fallback)
 
     def catalog_guard():
-        ask('Mở catalog KHÔNG có trong allowed_catalogs.json, chọn một ảnh; chờ plugin khởi động')
-        with Bridge(config()) as client:
-            assert call(client, 'ping')['catalog_allowed'] is False
-            photo = selected(client)
-            before = settings(client, photo)
-            assert code(client, 'set_settings', photo_id=photo,
-                        settings={'Exposure2012': 2}) == 'CATALOG_NOT_ALLOWED'
-            assert code(client, 'snapshot_create', photo_id=photo, name='guard') == 'CATALOG_NOT_ALLOWED'
-            assert settings(client, photo) == before
+        ask('Mở catalog KHÔNG có trong allowed_catalogs.json, chọn một ảnh; nếu cần, bấm Library → '
+            'Plug-in Extras → Style Match: status')
+        deadline = time.monotonic() + 30
+        seen = []
+        _trace['catalog_observations'] = seen
+        while time.monotonic() < deadline:
+            remaining = deadline - time.monotonic()
+            try:
+                with Bridge(config(), timeout=min(15, remaining / 2)) as client:
+                    client.timeout = max(0.1, min(15, deadline - time.monotonic()))
+                    ping = call(client, 'ping', _reconnect=False)
+                    path = ping['catalog_path']
+                    seen.append(ping)
+                    print('Catalog hiện tại:', path, 'được phép:', ping['catalog_allowed'], flush=True)
+                    if path.replace('/', '\\').casefold() == TEST_CATALOG.casefold():
+                        time.sleep(min(1, max(0, deadline - time.monotonic())))
+                        continue
+                    assert ping['catalog_allowed'] is False, ping
+                    photo = selected(client)
+                    before = settings(client, photo)
+                    assert code(client, 'set_settings', photo_id=photo,
+                                settings={'Exposure2012': 2}) == 'CATALOG_NOT_ALLOWED'
+                    assert code(client, 'snapshot_create', photo_id=photo, name='guard') == 'CATALOG_NOT_ALLOWED'
+                    assert settings(client, photo) == before
+                    break
+            except (OSError, TimeoutError) as exc:
+                seen.append({'exception': f'{type(exc).__name__}: {exc}'})
+                print('Chưa kết nối được catalog:', exc, flush=True)
+                time.sleep(min(1, max(0, deadline - time.monotonic())))
+        else:
+            raise TimeoutError(f'Không thấy catalog khác trong 30 giây; đã thấy: {seen}')
         ask('Mở lại catalog thử được phép, chọn một ảnh thử và bấm D')
     check('Chặn catalog không được phép', catalog_guard)
 
@@ -131,6 +197,7 @@ def verify_plugin():
                            'args': {'photo_id': photo, 'settings': {'Exposure2012': 2}}}
                 client.request.sendall((json.dumps(request) + '\n').encode())
                 reply = json.loads(client.reader.readline())
+                _trace['response'] = reply
                 assert reply['id'] == request_id and reply['error']['code'] == 'UNAUTHORIZED'
             finally:
                 client.config['token'] = token
@@ -141,7 +208,7 @@ def verify_plugin():
         with Bridge(config()) as client:
             ask('Bỏ chọn tất cả ảnh')
             assert code(client, 'get_selected_photo') == 'NO_PHOTO'
-            ask('Chọn đúng hai ảnh')
+            ask('Bấm G để vào Library dạng lưới, giữ Ctrl và bấm chọn đúng 2 ảnh')
             assert code(client, 'get_selected_photo') == 'MULTIPLE_PHOTOS'
             ask('Chọn một ảnh thử và bấm D')
     check('Không chọn ảnh và chọn nhiều ảnh', selection)
@@ -235,8 +302,13 @@ def verify_plugin():
     def missing_source():
         ask('Chọn ảnh offline KHÔNG có Smart Preview')
         with Bridge(config()) as client:
-            reply = client.call('render_preview', photo_id=selected(client), long_edge=512, out_dir=str(OUT))
-            assert reply['error']['code'] == 'SOURCE_MISSING' and reply['error'].get('hint')
+            info = call(client, 'get_selected_photo')
+            while info.get('source_missing') is False:
+                print('CẢNH BÁO: Ảnh đang chọn vẫn có file gốc; hãy chọn lại ảnh offline.', flush=True)
+                ask('Chọn lại ảnh offline KHÔNG có Smart Preview')
+                info = call(client, 'get_selected_photo')
+            reply = request(client, 'render_preview', photo_id=info['photo_id'], long_edge=512, out_dir=str(OUT))
+            assert reply.get('error', {}).get('code') == 'SOURCE_MISSING' and reply['error'].get('hint'), reply
     check('Ảnh offline trả SOURCE_MISSING và hint', missing_source)
 
     def smart_preview():
@@ -274,7 +346,7 @@ def verify_plugin():
                            for k in candidates}
                 assert not set_values(client, photo, changes)['failed']
                 ask('Chuyển sang Library bằng phím G')
-                reply = client.call('snapshot_restore', photo_id=photo, snapshot_id=snap)
+                reply = request(client, 'snapshot_restore', photo_id=photo, snapshot_id=snap)
                 assert reply.get('error', {}).get('code') == 'NEEDS_DEVELOP'
                 assert reply['error'].get('hint')
                 ask('Bấm D để trở lại Develop')
@@ -294,15 +366,15 @@ def verify_plugin():
         with Bridge(config()) as first:
             photo = selected(first)
             response = []
-            thread = threading.Thread(target=lambda: response.append(first.call(
-                'render_preview', photo_id=photo, long_edge=4096, out_dir=str(OUT))))
+            thread = threading.Thread(target=lambda: response.append(request(
+                first, 'render_preview', photo_id=photo, long_edge=4096, out_dir=str(OUT))))
             thread.start()
             time.sleep(0.1)
             assert thread.is_alive(), 'Render kết thúc quá nhanh; dùng ảnh lớn hơn để thử lại'
             second_result = None
             try:
                 with Bridge(config(), timeout=2) as second:
-                    second_result = second.call('ping', _reconnect=False)
+                    second_result = request(second, 'ping', _reconnect=False)
             except (OSError, TimeoutError, ConnectionError):
                 pass
             thread.join(60)
@@ -312,7 +384,7 @@ def verify_plugin():
 
     def handler_error():
         with Bridge(config()) as client:
-            reply = client.call('set_settings', photo_id=selected(client), settings='invalid')
+            reply = request(client, 'set_settings', photo_id=selected(client), settings='invalid')
             assert reply.get('error', {}).get('code') == 'INTERNAL_ERROR', reply
             assert call(client, 'ping')['catalog_path']
     check('Lỗi handler không làm chết bridge', handler_error)
@@ -332,5 +404,54 @@ def verify_plugin():
             call(client, 'ping')
     check('Ba client bị kill, client thứ tư ping được', reconnect)
 
+    if not rows:
+        print('Không có check nào khớp --only:', only, flush=True)
+        return 1
     print(f'Kết quả: {len(rows) - len(failures)}/{len(rows)} PASS', flush=True)
     return 1 if failures else 0
+
+
+def test_only_filters_checks_and_records_failure_details(monkeypatch, tmp_path):
+    monkeypatch.setattr('verify_plugin.__file__', str(tmp_path / 'verify_plugin.py'))
+
+    def unavailable(*args, **kwargs):
+        raise AssertionError()
+
+    monkeypatch.setattr('verify_plugin.ask', unavailable)
+    assert verify_plugin(['29 key', 'ảnh offline']) == 1
+    log_path = tmp_path / 'out' / 'verify-plugin.jsonl'
+    rows = [json.loads(line) for line in log_path.read_text(encoding='utf-8').splitlines()]
+    assert len(rows) == 3
+    assert all(row['status'] == 'FAIL' and row['detail'] and row['response'] for row in rows)
+    assert all('selected_file_name' in row and 'selection_response' in row for row in rows)
+
+
+def test_offline_selection_is_rechecked_and_recorded(monkeypatch, tmp_path):
+    monkeypatch.setattr('verify_plugin.__file__', str(tmp_path / 'verify_plugin.py'))
+    monkeypatch.setattr('verify_plugin.config', lambda: {})
+    prompts = []
+    monkeypatch.setattr('verify_plugin.ask', prompts.append)
+
+    class FakeBridge:
+        def __init__(self, cfg):
+            self.photos = iter([('online.jpg', False), ('offline.raw', True)])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def call(self, command, **kwargs):
+            if command == 'get_selected_photo':
+                name, missing = next(self.photos)
+                return {'ok': True, 'result': {'file_name': name, 'source_missing': missing,
+                                               'is_raw': missing, 'photo_id': name}}
+            assert kwargs['photo_id'] == 'offline.raw'
+            return {'ok': False, 'error': {'code': 'SOURCE_MISSING', 'hint': 'Reattach'}}
+
+    monkeypatch.setattr('verify_plugin.Bridge', FakeBridge)
+    assert verify_plugin(['offline trả SOURCE_MISSING']) == 0
+    row = json.loads((tmp_path / 'out' / 'verify-plugin.jsonl').read_text(encoding='utf-8'))
+    assert row['selected_file_name'] == 'offline.raw' and len(row['selections']) == 2
+    assert row['response']['error']['code'] == 'SOURCE_MISSING' and len(prompts) == 2
