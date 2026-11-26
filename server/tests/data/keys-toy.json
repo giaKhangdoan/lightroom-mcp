@@ -1,0 +1,456 @@
+{
+  "keys": {
+    "Blacks2012": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "ColorGradeBlending": {
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "default": 50,
+      "source": "suy ra",
+      "format": "both"
+    },
+    "ColorGradeGlobalHue": {
+      "min": 0,
+      "max": 360,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "ColorGradeGlobalLum": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "ColorGradeGlobalSat": {
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "ColorGradeHighlightLum": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "suy ra",
+      "format": "both"
+    },
+    "ColorGradeMidtoneHue": {
+      "min": 0,
+      "max": 360,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "ColorGradeMidtoneLum": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "ColorGradeMidtoneSat": {
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "ColorGradeShadowLum": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "Contrast2012": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "Exposure2012": {
+      "min": -5,
+      "max": 5,
+      "step": 0.01,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "Highlights2012": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "HueAdjustmentAqua": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "HueAdjustmentBlue": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "HueAdjustmentGreen": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "HueAdjustmentMagenta": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "HueAdjustmentOrange": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "HueAdjustmentPurple": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "HueAdjustmentRed": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "HueAdjustmentYellow": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "IncrementalTemperature": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "suy ra",
+      "format": "jpeg"
+    },
+    "IncrementalTint": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "suy ra",
+      "format": "jpeg"
+    },
+    "LuminanceAdjustmentAqua": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "suy ra",
+      "format": "both"
+    },
+    "LuminanceAdjustmentBlue": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "suy ra",
+      "format": "both"
+    },
+    "LuminanceAdjustmentGreen": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "suy ra",
+      "format": "both"
+    },
+    "LuminanceAdjustmentMagenta": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "suy ra",
+      "format": "both"
+    },
+    "LuminanceAdjustmentOrange": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "suy ra",
+      "format": "both"
+    },
+    "LuminanceAdjustmentPurple": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "suy ra",
+      "format": "both"
+    },
+    "LuminanceAdjustmentRed": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "suy ra",
+      "format": "both"
+    },
+    "LuminanceAdjustmentYellow": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "suy ra",
+      "format": "both"
+    },
+    "Saturation": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "SaturationAdjustmentAqua": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "SaturationAdjustmentBlue": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "SaturationAdjustmentGreen": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "SaturationAdjustmentMagenta": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "suy ra",
+      "format": "both"
+    },
+    "SaturationAdjustmentOrange": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "SaturationAdjustmentPurple": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "suy ra",
+      "format": "both"
+    },
+    "SaturationAdjustmentRed": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "SaturationAdjustmentYellow": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "Shadows2012": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "SplitToningBalance": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "SplitToningHighlightHue": {
+      "min": 0,
+      "max": 360,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "SplitToningHighlightSaturation": {
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "SplitToningShadowHue": {
+      "min": 0,
+      "max": 360,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "SplitToningShadowSaturation": {
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "Temperature": {
+      "min": 2000,
+      "max": 50000,
+      "step": 1,
+      "default": 5000,
+      "source": "đo",
+      "format": "raw"
+    },
+    "Tint": {
+      "min": -150,
+      "max": 150,
+      "step": 1,
+      "default": 18,
+      "source": "đo",
+      "format": "raw"
+    },
+    "Vibrance": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "Whites2012": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "ToneCurvePV2012": {
+      "min": 0,
+      "max": 255,
+      "step": 1,
+      "default": [
+        0,
+        0,
+        255,
+        255
+      ],
+      "format": "both",
+      "source": "research-sdk Q2"
+    },
+    "ToneCurvePV2012Red": {
+      "min": 0,
+      "max": 255,
+      "step": 1,
+      "default": [
+        0,
+        0,
+        255,
+        255
+      ],
+      "format": "both",
+      "source": "research-sdk Q2"
+    },
+    "ToneCurvePV2012Green": {
+      "min": 0,
+      "max": 255,
+      "step": 1,
+      "default": [
+        0,
+        0,
+        255,
+        255
+      ],
+      "format": "both",
+      "source": "research-sdk Q2"
+    },
+    "ToneCurvePV2012Blue": {
+      "min": 0,
+      "max": 255,
+      "step": 1,
+      "default": [
+        0,
+        0,
+        255,
+        255
+      ],
+      "format": "both",
+      "source": "research-sdk Q2"
+    }
+  }
+}

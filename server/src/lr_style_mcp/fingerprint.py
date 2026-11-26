@@ -63,6 +63,11 @@ class Fingerprint:
     warnings: tuple[str, ...]
     color_pixel_count: int
     chromatic_pixel_count: float
+    tint_confidence: np.ndarray | None = None
+
+    def __post_init__(self):
+        if self.tint_confidence is None:
+            object.__setattr__(self, "tint_confidence", np.asarray(self.tint_valid, dtype=np.float64).copy())
 
 
 @dataclass(frozen=True)
@@ -148,13 +153,26 @@ def _grayness_index(rgb: np.ndarray) -> np.ndarray:
     return np.exp(-0.5 * (variation / 0.25) ** 2) * mean / (mean + 0.01)
 
 
+def _tint_confidence(bin_weight: float, support: float, reliability: float, seed_share: float, drift: float) -> float:
+    def ramp(value: float) -> float:
+        value = min(max(value, 0.0), 1.0)
+        return value * value * (3 - 2 * value)
+    return (
+        ramp((bin_weight - MIN_TINT_PIXELS) / MIN_TINT_PIXELS)
+        * ramp((support - MIN_TINT_PIXELS) / MIN_TINT_PIXELS)
+        * ramp((reliability - MIN_TINT_RELIABILITY) / MIN_TINT_RELIABILITY)
+        * ramp((seed_share - MIN_SEED_MODE_SHARE) / (1 - MIN_SEED_MODE_SHARE))
+        * ramp((2 * MEAN_SHIFT_BANDWIDTH - drift) / MEAN_SHIFT_BANDWIDTH)
+    )
+
+
 def _estimate_tints(
     rgb: np.ndarray,
     lab: np.ndarray,
     pixel_scale: int = 1,
     grayness: np.ndarray | None = None,
     color_mask: np.ndarray | None = None,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     flat_rgb = rgb.reshape(-1, 3)
     flat_lab = lab.reshape(-1, 3)
     lightness = flat_lab[:, 0]
@@ -167,6 +185,7 @@ def _estimate_tints(
     tint_valid = np.zeros(len(L_BINS), dtype=bool)
     tint_reliability = np.zeros(len(L_BINS), dtype=np.float64)
     neutral_support = np.zeros(len(L_BINS), dtype=np.float64)
+    confidence = np.zeros(len(L_BINS), dtype=np.float64)
     for index, centre_l in enumerate(L_BINS):
         weights = np.exp(-0.5 * ((lightness - centre_l) / TINT_SIGMA) ** 2) * color_mask
         bin_weight = float(np.sum(weights))
@@ -193,13 +212,15 @@ def _estimate_tints(
         neutral_support[index] = float(np.sum(bin_weights[in_mode])) * pixel_scale
         tint_reliability[index] = reliability
         drift = float(np.linalg.norm(tint[index] - seed))
+        confidence[index] = _tint_confidence(bin_weight * pixel_scale, neutral_support[index],
+                                             reliability, seed_share, drift)
         tint_valid[index] = (
             reliability >= MIN_TINT_RELIABILITY
             and drift <= 2 * MEAN_SHIFT_BANDWIDTH
             and seed_share >= MIN_SEED_MODE_SHARE
             and neutral_support[index] >= MIN_TINT_PIXELS
         )
-    return tint, tint_valid, tint_reliability, neutral_support
+    return tint, tint_valid, tint_reliability, neutral_support, confidence
 
 
 def _normalize_input(image: ImageData | np.ndarray) -> tuple[np.ndarray, bool, tuple[str, ...]]:
@@ -225,7 +246,9 @@ def analyze(image: ImageData | np.ndarray) -> Fingerprint:
     clipped = np.any((byte_values <= 1) | (byte_values >= 254), axis=1)
     color_mask = ~clipped
     color_count = int(np.count_nonzero(color_mask) * pixel_scale)
-    tint, tint_valid, tint_reliability, neutral_support = _estimate_tints(rgb, lab, pixel_scale, _grayness_index(rgb), color_mask)
+    tint, tint_valid, tint_reliability, neutral_support, confidence = _estimate_tints(
+        rgb, lab, pixel_scale, _grayness_index(rgb), color_mask
+    )
 
     percentiles = np.percentile(lightness, [0.5, 25, 50, 75, 99.5])
     tone = {
@@ -287,6 +310,7 @@ def analyze(image: ImageData | np.ndarray) -> Fingerprint:
         warnings=warnings,
         color_pixel_count=color_count,
         chromatic_pixel_count=chromatic_count,
+        tint_confidence=confidence,
     )
 
 

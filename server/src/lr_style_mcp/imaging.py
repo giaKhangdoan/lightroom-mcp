@@ -109,8 +109,8 @@ def srgb_to_lab(srgb: np.ndarray) -> np.ndarray:
     return np.stack((116 * y - 16, 500 * (x - y), 200 * (y - z)), axis=-1)
 
 
-def read_crs_xmp(path: str | Path) -> dict[str, str]:
-    result: dict[str, str] = {}
+def read_crs_xmp(path: str | Path) -> dict[str, str | list[float]]:
+    result: dict[str, str | list[float]] = {}
     try:
         raw = Path(path).read_bytes()
     except OSError:
@@ -123,5 +123,15 @@ def read_crs_xmp(path: str | Path) -> dict[str, str]:
     for match in _CRS_ELEMENT.finditer(raw):
         name = match.group(1).decode("ascii")
         if name not in {"Look", "Parameters"}:
-            result.setdefault("crs:" + name, match.group(2).decode("utf-8", "replace").strip())
+            raw_value = match.group(2).decode("utf-8", "replace").strip()
+            if name.startswith("ToneCurvePV2012"):
+                parts = re.findall(r"<(?:\w+:)?li\b[^>]*>([^<]+)</(?:\w+:)?li\s*>", raw_value)
+                if parts:
+                    try:
+                        result.setdefault("crs:" + name, [float(part) for part in
+                                          " ".join(parts).replace(",", " ").split()])
+                    except ValueError:
+                        pass
+                    continue
+            result.setdefault("crs:" + name, raw_value)
     return result

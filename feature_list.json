@@ -22,8 +22,8 @@
   {
     "id": "phase-03-match-engine",
     "title": "Bộ khớp màu toàn ảnh trên toy renderer",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-26: pytest server/tests -q → 79 passed, 7 xfailed (known limits accepted by user: T3/T5 b* up to ~3.92 at valid L45 under WB-first; #13 extreme sodium) in ~91 s. Scope A, WB-first staging, DFO-LS with deadline/best-so-far/no_comparable_bins, pre-edited user sliders preserved, brightness match refined. 9 Codex rounds; code-reviewer HIGH findings fixed (last brightness fix verified by tests/probes, not re-reviewed).",
     "user_visible_behavior": "Lõi match_style (công thức + DFO-LS + phạt neo trạng thái người dùng + deadline + điều kiện dừng) hội tụ trong ≤ 22 lần render, không ám màu, không slider chạm biên, ≤ 25 slider tool đổi.",
     "verification_command": "pytest server/tests/test_match.py -q (T3 giảm ≥ 60%, T4, T5, #11 #13 #14 #15 #25 #35, biên chứa x0) xanh < 120 s + Bước 0b: 35 key crs: → ≤ 25 slider tool đổi; dùng data/keys-toy.json và gains-toy.json",
     "notes": "Covers stories: US1, US2. Temperature RAW theo mired; hệ số Temp/Tint từ một probe trong phiên. Không còn nhánh D7 (T5 chạy lại ở phase 06). match() nhận keys và t_eval (caller tính max(D2 p95, lớn nhất trong phiên)).",

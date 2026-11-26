@@ -108,6 +108,14 @@ def _wb_von_kries(rgb: np.ndarray, params: Mapping[str, float]) -> np.ndarray:
 
 
 def _grade(lab: np.ndarray, params: Mapping[str, float]) -> np.ndarray:
+    params = dict(params)
+    for zone in ("Shadow", "Highlight"):
+        for suffix, lr_suffix in (("Hue", "Hue"), ("Sat", "Saturation")):
+            lr_key = f"SplitToning{zone}{lr_suffix}"
+            if lr_key in params:
+                params[f"ColorGrade{zone}{suffix}"] = params[lr_key]
+    if "SplitToningBalance" in params:
+        params["ColorGradeBalance"] = params["SplitToningBalance"]
     if not any(float(params.get(f"ColorGrade{zone}Sat", 0.0)) for zone in ("Shadow", "Midtone", "Highlight")):
         return lab.copy()
     lightness = lab[..., 0]

@@ -253,3 +253,27 @@ Trên harness trung thực (miếng xám 3.23%), grey-pixel đạt ≤ 0.9 Δab 
 Hệ quả:
 - Phase 03 khớp Color Grading theo vùng chỉ chính xác tới mức sàn này. T3/T4 không được kỳ vọng tốt hơn.
 - Chênh lệch nhỏ hơn mức sàn để AI tinh chỉnh bằng mắt qua `compare`.
+
+## Quyết định phase 03 (người dùng, 2026-11-26)
+
+Sau 6 vòng sửa, trên toy renderer còn 2 ca chưa đạt ±3 b*:
+- **#13 (sodium cực mạnh):** b* 5,65. Không slider nào chạm biên; trước khi có soft-barrier là 3,47 nhưng chạm sat 100.
+- **T5 (sky → snow có nhiễu):** b* 3,039.
+
+Người dùng chọn **chấp nhận làm giới hạn đã biết**: hai test này đánh dấu `xfail(strict=True)`, ngưỡng giữ nguyên, và đo lại trên Lightroom ở phase 06/10.
+
+Test tốc độ `analyze` và thời gian chạy cả bộ test nhạy với tải máy. Lần chạy 107 s là khi máy rảnh; các lần 146–165 s là khi có game đang chạy.
+
+### Quyết định phase 03 – WB trước (người dùng, 2026-11-26)
+
+Vòng 8 bắt buộc thứ tự **WB → grading**:
+- Stage A chỉ tối ưu WB.
+- Stage B chỉ thêm grading khi RMS lệch tint trên các bin giữa vượt ngưỡng 1,25; zone đang trung tính chỉ được mở khi chính zone đó còn lệch.
+- Grading mới ở zone trung tính bị phạt Tikhonov ×4.
+
+Kết quả:
+- #11 đạt: không còn tự thêm grading vùng tối (sat 0→0, hue drift 0°).
+- Đổi lại, nhiều cặp T3 (seed 41, seed 7, grade-only, full-grade) lệch tới ~3,92 b* ở L45 hợp lệ, vượt ngưỡng 3.
+- Đã thử siết cổng Stage B (max bin > 0,5 × ngưỡng): không hết 3,92 và làm #11 hỏng lại → đã hoàn tác.
+
+Người dùng chọn **A: giữ WB trước** (tránh tự thêm grading vô cớ), ghi các nhóm T3 là giới hạn đã biết bằng `xfail(strict=True)`, ngưỡng giữ nguyên, đo lại trên Lightroom ở phase 06/10. #13 sodium xfail hiện là 6,69 b*. T5 (có nhiễu) cũng lên ~3,92 b* (trước là 3,039); quyết định WB trước của người dùng bao gồm cả mức này. Từ vòng 9, xfail chỉ bao đúng phần kiểm b*; các tiêu chí khác vẫn assert bình thường. Riêng #13 (sodium cực mạnh) được chấp nhận cả kịch bản, gồm b* và slider sat 98/100 sát biên, nên cả hai assert của #13 đều là xfail.
