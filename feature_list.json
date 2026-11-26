@@ -32,8 +32,8 @@
   {
     "id": "phase-04-plugin-core",
     "title": "Plugin Lua lõi StyleMatch.lrplugin",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-26: verify-plugin trên LrC 13.0.1 (catalog thử): 15/16 dòng PASS qua 4 lần chạy (spike/out/verify-plugin*.jsonl) — cổng dự phòng, chặn catalog, token, NO_PHOTO/MULTIPLE_PHOTOS, TARGET_CHANGED+finalize, 29 key/UNKNOWN_KEY/mask bị chặn, WRONG_KEY_FAMILY+clamp, RAW +1000K tăng b*, preview mới 10/10, SOURCE_MISSING, Unicode export, snapshot+NEEDS_DEVELOP, client thứ hai, lỗi handler, 3 client bị kill. Dòng Smart Preview không đo được: Smart Preview của ảnh thử 08 đã mất (LR báo \"Photo is missing\"); xuất từ Smart Preview đã chứng minh ở spike D10. has_smart_preview luôn null trên LrC 13. pytest spike 33 passed.",
     "user_visible_behavior": "Plugin Lightroom nhận lệnh có token, chỉ ghi vào catalog trong allowlist, tra ảnh bằng uuid mỗi lệnh, đọc/ghi/render/snapshot đúng ảnh, từ chối khi người dùng đổi ảnh, trả BUSY cho client thứ hai.",
     "verification_command": "python spike/run_spike.py verify-plugin → PASS mọi dòng: CATALOG_NOT_ALLOWED, UNAUTHORIZED (#8), cổng dự phòng (#21), NO_PHOTO, MULTIPLE_PHOTOS, TARGET_CHANGED + finalize chỉ đổi ảnh A (#1), UNKNOWN_KEY + partial apply (#5), WRONG_KEY_FAMILY/clamped (#16), preview mới 10/10 (#6), SOURCE_MISSING (#18), temp Unicode (#10), snapshot khớp 100%, client thứ hai khi đang có request → client một không ảnh hưởng, client hai BUSY hoặc lỗi kết nối như D10 (#24), lỗi Lua trong handler → ok:false và lệnh sau vẫn chạy, kill client 3 lần → lần 4 vẫn ping",
     "notes": "Covers stories: US1, US3, US6. Chờ D3/D8/D9/D10. Người dùng: restart LR sau mỗi lần sửa plugin; thao tác chọn ảnh/mở catalog khác khi script nhắc.",

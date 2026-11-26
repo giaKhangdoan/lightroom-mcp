@@ -491,3 +491,13 @@ crop nằm trong hệ tọa độ ảnh gốc; đây là giả thuyết chính p
  }
 }
 ```
+
+## Phase 04 – kiểm trên Lightroom thật (2026-11-26)
+
+`verify-plugin` đạt 15/16 dòng. Ghi chú:
+- **Auto-start:** lần chạy thứ 2, plugin bind cổng 21 s sau khi LR mở, có vẻ đã tự khởi động nhờ `LrPluginInfoProvider` + `LrShutdownPlugin`. Người dùng chưa xác nhận có bấm menu hay không, nên chưa chắc chắn.
+- **Readiness của LrSocket:** LR không báo socket sẵn sàng khi chưa có client. Plugin nhận cặp cổng nếu sau ~1,5 s không có "failed to open".
+- **Lệnh chồng nhau trên cùng một client:** xử lý bằng hàng đợi FIFO, không trả BUSY.
+- **Handshake sau khi client ngắt:** cần cửa sổ ~15 s và thử lại (phía server, phase 05).
+- **has_smart_preview:** LrC 13 không có metadata này (luôn null). Smart Preview của ảnh thử 08 bị mất sau khi thư mục được nối lại rồi đổi tên, nên dòng kiểm xuất từ Smart Preview không đo được. Spike D10 đã chứng minh xuất từ Smart Preview chạy được.
+
