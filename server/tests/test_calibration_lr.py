@@ -269,3 +269,18 @@ def test_cli_reports_bridge_error_without_traceback(monkeypatch, capsys):
     assert 'Không kết nối' in error and 'Mở Lightroom' in error and 'Traceback' not in error
 
 
+
+
+def test_invalid_bins_give_zero_gain_not_garbage():
+    # Real LrC run: strong 3-zone grading on the chart invalidated edge bins mid-calibration.
+    from types import SimpleNamespace
+    import numpy as np
+    from lr_style_mcp.calibrate import calibrate
+    valid = np.array([False, True, True, True, True, False])
+    def evaluate(settings):
+        shift = sum(v for v in settings.values() if isinstance(v, (int, float))) / 100
+        return SimpleNamespace(tint=np.full((6, 2), shift), tint_valid=valid, median_l=50.0)
+    gains = calibrate(evaluate, ["SplitToningBalance"], 10)["sliders"]["SplitToningBalance"]
+    tint = np.asarray(gains["tint"])
+    assert gains["tint_valid"] == valid.tolist()
+    assert np.all(tint[~valid] == 0) and np.all(tint[valid] != 0)

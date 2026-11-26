@@ -48,10 +48,13 @@ def calibrate(evaluate, sliders, step, *, process_version=None, render_chart=Non
             minus_value %= 360
         minus = evaluate({**base, key: minus_value})
         denominator = delta if key.endswith(("Sat", "Saturation")) else 2 * delta
+        valid = plus.tint_valid & minus.tint_valid
+        # A bin without neutral support has no trustworthy tint; its gain is unknown, not a number.
+        tint = np.where(valid[:, None], (plus.tint - minus.tint) / denominator, 0.0)
         result[key] = {
             "base": {**base, key: value},
-            "tint": ((plus.tint - minus.tint) / denominator).tolist(),
-            "tint_valid": (plus.tint_valid & minus.tint_valid).tolist(),
+            "tint": tint.tolist(),
+            "tint_valid": valid.tolist(),
             "median_l": (plus.median_l - minus.median_l) / denominator,
         }
     return {"process_version": process_version, "sliders": result,
@@ -218,8 +221,9 @@ async def calibrate_lr(bridge, prompt=None):
                 def evaluate(settings):
                     print(f"  Đo {', '.join(settings)}", flush=True)
                     fp = analyze(sync_render(settings))
-                    if label == "chart" and not fp.tint_valid.all():
-                        raise RuntimeError("Chart thiếu bin trung tính tin cậy; kiểm tra ảnh và thiết lập Develop")
+                    # Strong grading can push edge bins off neutral; the matcher relies on L45–L75.
+                    if label == "chart" and np.count_nonzero(fp.tint_valid[2:5]) < 2:
+                        raise RuntimeError("Chart thiếu bin trung tính tin cậy ở L45–L75; kiểm tra ảnh và Develop")
                     return fp
                 gains = calibrate(evaluate, sliders, STEPS, process_version=photo["process_version"])
                 gains.pop("band_centres", None)
@@ -248,6 +252,9 @@ async def calibrate_lr(bridge, prompt=None):
         print("Đang đo chart; không thao tác Lightroom.", flush=True)
         chart_photo, chart, chart_noise = await run_photo(photo, "chart", False,
             ("IncrementalTemperature", "IncrementalTint", *GRADE), True)
+        for key, gain in chart["sliders"].items():
+            if sum(gain["tint_valid"][2:5]) < 3:
+                gain.update(in_session=True, reason="Chart thiếu bin trung tính ở L45–L75 cho slider này")
         transfer, noises = {}, {"chart": chart_noise}
         sections = {"non_raw": {key: dict(gain) for key, gain in chart["sliders"].items()}}
         for kind, raw, label in (("raw", True, "01_raw_troi"), ("non_raw", False, "02_jpeg")):
