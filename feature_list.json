@@ -62,8 +62,8 @@
   {
     "id": "phase-07-match-session",
     "title": "match_style và revert_last trên Lightroom thật",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-26: fake 190 passed/7 xfailed (server+spike). LrC 13.0.1 thật: match_style + revert_last trên 04_crop (lệch Temp+30/Tint+20, mẫu 03_trong_nha) pass 3/3 kể cả sau restart LR, 9–10 s, revert 100%, TEMP rỗng; RAW 01_raw_troi (mẫu 11) → no_comparable_bins, revert OK. Sửa khi smoke: plugin chấp nhận curve thẳng bị LR đổi tên 'Linear' (READBACK_TIMEOUT giả), tên file phiên thêm hậu tố ngẫu nhiên, finalize luôn ghi best khi có lỗi. Chưa phủ: RAW 24 MP với vòng tối ưu đầy đủ (ảnh RAW test không có bin trung tính) → phase 10.",
     "user_visible_behavior": "match_style tự kéo slider ảnh đang chọn trong time_budget_s (mặc định 45 s) kèm báo cáo; revert_last hoàn tác thông số toàn ảnh của phiên, hỏi xác nhận nếu đã chỉnh tay (confirm=true chỉ khi người dùng đồng ý).",
     "verification_command": "pytest server/tests/test_session.py -q (fake: #1 kèm lr_status giữa phiên, #2 #3 #4 #7 qua notifications/cancelled thật, #11, #12 tông vùng sáng trong báo cáo, #17 OLD_PROCESS_VERSION, #24 #25 tổng ≤ 45 s, vòng lặp kết thúc đúng deadline vẫn áp best và ≤ 45 s, t_eval trong phiên lớn hơn D2 p95, chỉnh tay → mở phiên mới, #29, time_budget_s ngoài [10,100], revert chỉ written_keys + mặc định, catalog/uuid khác → TARGET_CHANGED, T4 với LRSM_GAINS=server/tests/data/gains-toy.json) && pytest server/tests/test_session.py -m lr -q (RAW 24 MP ≤ 45 s, revert toàn ảnh khớp 100% 3/3 kể cả sau restart LR, %TEMP%\\lr-style-mcp rỗng sau phiên)",
     "notes": "Covers stories: US1, US2, US6 (toàn ảnh; mask ở phase 08). Phiên khoá theo catalog path + photo uuid. Finalize trong anyio.CancelScope(shield=True), timeout 10 s. Timeout finalize = min(mặc định, t0 + time_budget_s − now); revert chỉ kiểm catalog path + uuid.",

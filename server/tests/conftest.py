@@ -28,6 +28,7 @@ def bridge_guard(request, tmp_path, monkeypatch):
     existing = os.environ.get('LRSM_BRIDGE_FILE')
     if existing:
         assert Path(existing).resolve().is_relative_to(tmp_path.resolve()), 'Unsafe LRSM_BRIDGE_FILE'
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
     monkeypatch.setenv('LRSM_BRIDGE_FILE', str(tmp_path / 'bridge.json'))
     assert Path(os.environ['LRSM_BRIDGE_FILE']).resolve().is_relative_to(tmp_path.resolve())
 

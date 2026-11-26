@@ -33,6 +33,13 @@ class FakePlugin:
         self.is_raw = True
         self.delay_readback_s = self.render_delay_s = 0
         self.switch_target_after_n = None
+        self.catalog_path = 'test.lrcat'
+        self.render_count = 0
+        self.render_times = []
+        self.render_delays_s = []
+        self.render_delay_after = False
+        self.export_fails_on = None
+        self.photos = {'photo-1': self.settings, 'photo-2': self.settings.copy()}
         self.port_taken = self.snapshot_fails = self.export_fails = False
         self.no_photo = self.multiple_photos = self.source_missing = False
         self.needs_develop = self.snapshot_not_found = False
@@ -197,7 +204,7 @@ class FakePlugin:
                 sock.listen(2)
                 sock.settimeout(0.2)
                 self.sockets[index] = sock
-        except OSError:
+        except (OSError, ValueError):
             if not self.stopped:
                 raise
         finally:
@@ -214,13 +221,16 @@ class FakePlugin:
             raise ConnectionError('simulated disconnect')
         if self.switch_target_after_n is not None and len(self.commands) > self.switch_target_after_n:
             self.photo_id = 'photo-2'
+            self.settings = self.photos['photo-2']
             self.switch_target_after_n = None
+        self.settings = self.photos[self.photo_id]
         if cmd not in ('ping', 'get_selected_photo', 'get_settings', 'render_preview') and self.catalog_not_allowed:
             raise FakeError('CATALOG_NOT_ALLOWED')
         if cmd == 'ping':
-            return {'lr_version': {'major': 13}, 'plugin_version': '0.4.0', 'catalog_path': 'test.lrcat',
+            return {'lr_version': {'major': 13}, 'plugin_version': '0.4.0', 'catalog_path': self.catalog_path,
                     'catalog_allowed': not self.catalog_not_allowed, 'keys': self.keys, 'has_mask_api': True}
         if cmd == 'get_selected_photo':
+            self.settings = self.photos[self.photo_id]
             if self.no_photo:
                 raise FakeError('NO_PHOTO')
             if self.multiple_photos:
@@ -235,8 +245,9 @@ class FakePlugin:
             if args['photo_id'] != self.photo_id and not (cmd == 'set_settings' and args.get('finalize')):
                 raise FakeError('TARGET_CHANGED')
         if cmd == 'get_settings':
-            return self.settings.copy()
+            return self.photos[args['photo_id']].copy()
         if cmd == 'set_settings':
+            settings = self.photos[args['photo_id']]
             applied, failed, clamped = [], [], []
             if self.delay_readback_s:
                 time.sleep(min(3, self.delay_readback_s))
@@ -266,23 +277,28 @@ class FakePlugin:
                         continue
                     observed = [n + self.readback_offset for n in val] if isinstance(val, list) else (
                         val + self.readback_offset)
-                    self.settings[key] = observed
+                    settings[key] = observed
                     if self.is_raw and key in ('Temperature', 'Tint'):
-                        self.settings['WhiteBalance'] = 'Custom'
+                        settings['WhiteBalance'] = 'Custom'
                     if isinstance(val, list):
-                        self.settings['ToneCurveName2012'] = 'Custom'
+                        settings['ToneCurveName2012'] = 'Custom'
                     pairs = zip(observed, val) if isinstance(val, list) else [(observed, val)]
                     if all(abs(actual - expected) <= spec['step'] / 2 + 1e-9 for actual, expected in pairs):
                         applied.append(key)
                     else:
                         failed.append({'key': key, 'reason': 'READBACK_TIMEOUT'})
-            return {'applied': applied, 'failed': failed, 'clamped': clamped, 'readback': self.settings.copy()}
+            return {'applied': applied, 'failed': failed, 'clamped': clamped, 'readback': settings.copy()}
         if cmd == 'render_preview':
             if self.source_missing:
                 raise FakeError('SOURCE_MISSING')
-            if self.export_fails:
+            self.render_count += 1
+            if self.export_fails or self.render_count == self.export_fails_on:
                 raise FakeError('EXPORT_FAILED')
-            time.sleep(self.render_delay_s)
+            render_start = time.monotonic()
+            delay = (self.render_delays_s[self.render_count - 1]
+                     if self.render_count <= len(self.render_delays_s) else self.render_delay_s)
+            if not self.render_delay_after:
+                time.sleep(delay)
             output = Path(args['out_dir'])
             output.mkdir(parents=True, exist_ok=True)
             path = output / (uuid.uuid4().hex + '.jpg')
@@ -290,6 +306,9 @@ class FakePlugin:
             image = Image.fromarray(np.uint8(np.clip(rgb, 0, 1) * 255))
             image.thumbnail((args['long_edge'], args['long_edge']), Image.Resampling.LANCZOS)
             image.save(path, 'JPEG', quality=85)
+            if self.render_delay_after:
+                time.sleep(delay() if callable(delay) else delay)
+            self.render_times.append((render_start, time.monotonic()))
             return {'path': str(path), 'ms': 0}
         if cmd == 'snapshot_create':
             if self.snapshot_fails:
@@ -301,7 +320,8 @@ class FakePlugin:
                 raise FakeError('NEEDS_DEVELOP')
             if self.snapshot_not_found or args.get('snapshot_id') != 'snapshot-1' or not hasattr(self, 'snapshot'):
                 raise FakeError('SNAPSHOT_NOT_FOUND')
-            self.settings = self.snapshot.copy()
+            self.settings.clear()
+            self.settings.update(self.snapshot)
             return {'readback': self.settings.copy()}
         raise FakeError('UNKNOWN_COMMAND')
 

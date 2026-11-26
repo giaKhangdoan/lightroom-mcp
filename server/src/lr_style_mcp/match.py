@@ -66,7 +66,7 @@ def _barrier(key, number, item, start=None):
 
 
 def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind, t_eval,
-          crs=None, noise=None, now=time.monotonic, on_eval=None, threshold=1.25):
+          crs=None, noise=None, now=time.monotonic, on_eval=None, threshold=1.25, on_best=None):
     """Return the best settings and report. Three non-improving evaluations stop after probing."""
     if brightness not in ("keep", "match") or kind not in ("raw", "jpeg", "non-raw"):
         raise ValueError("invalid brightness or kind")
@@ -180,6 +180,8 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
             if ref_fp.grayscale or not np.any(comparable):
                 warnings.append("No comparable tint bins in L45–L75")
                 best = (float("inf"), dict(settings), fp)
+                if on_best is not None:
+                    on_best(dict(settings), fp)
                 stop = "no_comparable_bins"
                 raise StopMatch
         if applying_0b:
@@ -193,6 +195,8 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
         objective = float(np.linalg.norm(np.r_[distance_score, penalty]))
         if best is None or objective < best[0] - 1e-8:
             best = (objective, dict(settings), fp)
+            if on_best is not None:
+                on_best(dict(settings), fp)
             stale = 0
         elif not probing:
             stale += 1

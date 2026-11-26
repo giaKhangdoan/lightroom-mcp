@@ -197,7 +197,10 @@ function commands.set_settings(args, allowed)
         if wbKey and actual.WhiteBalance ~= 'Custom' then
             return false
         end
-        return keyTable.keys[key].type ~= 'array' or actual.ToneCurveName2012 == 'Custom'
+        -- Lightroom renames an identity curve to 'Linear', so only other curves need 'Custom'.
+        local identity = type(value) == 'table' and #value == 4
+            and value[1] == 0 and value[2] == 0 and value[3] == 255 and value[4] == 255
+        return keyTable.keys[key].type ~= 'array' or identity or actual.ToneCurveName2012 == 'Custom'
     end
     local start = date.currentTime()
     repeat

@@ -277,6 +277,7 @@ def analyze(image: ImageData | np.ndarray) -> Fingerprint:
         band_l = lightness[sample_chromatic]
         lab_hue = np.arctan2(flat_lab[sample_chromatic, 2], flat_lab[sample_chromatic, 1])
         ramp_weight = chroma_ramp[sample_chromatic]
+        sin_lab_hue, cos_lab_hue = np.sin(lab_hue), np.cos(lab_hue)
         count_scale = pixel_scale
         for index, (name, _) in enumerate(HSL_BANDS):
             membership = _band_weights(hues, index) * ramp_weight
@@ -284,8 +285,8 @@ def analyze(image: ImageData | np.ndarray) -> Fingerprint:
             if total <= 1e-12:
                 bands[name] = BandFingerprint(0.0, 0.0, 0.0, 0.0, 0.0)
                 continue
-            sin_h = float(np.sum(np.sin(lab_hue) * membership))
-            cos_h = float(np.sum(np.cos(lab_hue) * membership))
+            sin_h = float(np.sum(sin_lab_hue * membership))
+            cos_h = float(np.sum(cos_lab_hue * membership))
             bands[name] = BandFingerprint(
                 share=total / max(sample_chromatic_count, 1e-12),
                 chroma=float(np.sum(band_chroma * membership) / total),

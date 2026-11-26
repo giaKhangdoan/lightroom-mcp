@@ -284,3 +284,13 @@ Người dùng chọn **A: giữ WB trước** (tránh tự thêm grading vô c�
 - Client (`bridge.py`) giữ kết nối gửi lệnh và chỉ thay nó khi socket bị reset; kiểm tiến trình `Lightroom.exe` để báo `LR_NOT_CONNECTED` ngay khi LR tắt.
 - Đo trên LR thật: 20/20 lần nối liên tiếp OK, tối đa 1,0 s.
 - **Lệch spec đã chấp nhận (#22):** nếu LR đang mở nhưng plugin không chạy (bridge.json cũ, cổng đóng), client thử tới hết 15 s rồi mới báo `LR_NOT_CONNECTED`, thay vì ≤ 2 s. Đây là đánh đổi để không báo nhầm trong khoảng ~2 s plugin mở lại cổng. Khi LR tắt hẳn thì vẫn báo ngay.
+
+## Quyết định phase 07 – huỷ khi đang render (supervisor, 2026-11-26)
+
+Plugin xử lý lệnh theo hàng đợi FIFO và không ngắt được một export đang chạy. Vì vậy tiêu chí #7 ("sau ≤ 2 s không còn lệnh nào") được hiểu là: sau khi huỷ, không gửi lệnh đánh giá mới nào; bước chốt (áp best, cập nhật phiên) xong trong ≤ **thời gian còn lại của render đang chạy + 2 s**. Trên LR thật, render 512 mất khoảng 1 s (D2), nên vẫn ≈ ≤ 3 s.
+
+## Phase 07 – smoke trên LR thật (2026-11-26)
+
+- Luồng phiên đạt 3/3 trên `04_crop`, kể cả sau restart LR; revert 100%.
+- **Việc cho phase 10:** Step 0b chạy SAU 3 lần đánh giá WB và đặt lại `best`. Nếu các key crs: của ảnh mẫu (21 key tone/curve/HSL từ `03_trong_nha`) làm mất bin trung tính L45–L75, phiên dừng `no_comparable_bins`, giữ tone đã chép và bỏ kết quả WB (tint 19,6 → 20,4). Cần xét: chạy Step 0b trước WB, hoặc giữ best WB khi sau 0b không còn bin để so.
+- LrSocket từng ngừng nghe dù LR vẫn chạy (startup-error lúc 14:49 "No available Style Match port pair"); Disable/Enable plugin là khắc phục được. Chưa rõ nguyên nhân.

@@ -316,6 +316,14 @@ def test_raw_curves_and_snapshot_gate_errors(tmp_path):
         photo.applyDevelopSettings = function(_, values) current.Temperature = values.Temperature end
         local mismatch = request('set_settings', {photo_id = 'a', settings = {Temperature = 6500}})
         assert(mismatch.result.failed[1].reason == 'READBACK_TIMEOUT')
+        photo.applyDevelopSettings = function(_, values)
+            for key, value in pairs(values) do current[key] = value end
+            current.ToneCurveName2012 = 'Linear'
+        end
+        local linear = request('set_settings', {photo_id = 'a', settings = {ToneCurvePV2012 = {0, 0, 255, 255}}})
+        assert(#linear.result.applied == 1 and #linear.result.failed == 0)
+        local renamed = request('set_settings', {photo_id = 'a', settings = {ToneCurvePV2012 = {0, 10, 255, 255}}})
+        assert(renamed.result.failed[1].reason == 'READBACK_TIMEOUT')
         local invalid = request('set_settings', {photo_id = 'a', settings = {
             Temperature = {1, 2, 3, 4}, ToneCurvePV2012 = {0, 1, 2}}})
         assert(invalid.ok and #invalid.result.failed == 2)

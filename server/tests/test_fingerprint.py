@@ -339,3 +339,27 @@ def test_analyze_512px_is_under_150ms():
         timings.append((time.perf_counter() - started) * 1000)
     median_ms = float(np.median(timings))
     assert median_ms <= 150, f"analyze median={median_ms:.1f} ms; samples={timings}"
+
+
+def test_analyze_unchanged_from_phase07_baseline():
+    import json
+    from pathlib import Path
+    from lr_style_mcp.server import report
+    expected = json.loads((Path(__file__).parent / 'data' / 'fingerprint-before-phase07.json').read_text(encoding='utf-8'))
+    def compare(a, b):
+        if isinstance(a, dict):
+            assert a.keys() == b.keys()
+            for key in a:
+                compare(a[key], b[key])
+        elif isinstance(a, (list, tuple)):
+            assert len(a) == len(b)
+            for left, right in zip(a, b):
+                compare(left, right)
+        elif isinstance(a, (int, float)) and not isinstance(a, bool):
+            assert abs(a - b) <= 1e-9
+        else:
+            assert a == b
+    for name, linear in make_scenes(seed=17, include_real=False).items():
+        srgb = np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055)
+        compare(report(analyze(ImageData(srgb, False, (), (512, 512)))), expected[name])
+
