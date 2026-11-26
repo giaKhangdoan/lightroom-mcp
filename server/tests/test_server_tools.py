@@ -49,7 +49,8 @@ def test_real_status_view_compare(tmp_path, monkeypatch):
         import time
         monkeypatch.setattr(app, 'bridge', Bridge())
         start = time.monotonic()
-        assert (await app.lr_status())['connected']
+        status = await app.lr_status()
+        assert status.get('connected') is True, f'Lightroom status: {status}'
         assert time.monotonic() - start <= 5
         start = time.monotonic()
         image = await app.view_current()

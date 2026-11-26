@@ -42,8 +42,8 @@
   {
     "id": "phase-05-server-bridge",
     "title": "Client socket Python, fake plugin, MCP tools đọc/xem/so sánh",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-26: fake suite 117 passed/7 xfailed; trên LrC 13.0.1 thật: 20/20 + 10/10 lần nối liên tiếp OK (tối đa 1,0 s), pytest -m lr 6 passed (1 interactive skipped), LR tắt → LR_NOT_CONNECTED ngay. Reviewer: WARNING 9.2, không lỗi chặn; các điểm LOW/MEDIUM đã sửa. Phần sửa handshake cuối do supervisor viết (Codex hết credit).",
     "user_visible_behavior": "AI gọi lr_status, lr_get/set_settings, analyze_*, view_current, compare; compare trả ảnh ghép mẫu | hiện tại; test thường không thể chạm plugin thật.",
     "verification_command": "pytest server/tests/test_bridge.py server/tests/test_server_tools.py -q (fake: conftest guard LRSM_BRIDGE_FILE, #5 #6 #8 #10 UTF-8, #16 #17 bảng PV, #21 #22 #23 #24 hai client (client hai → LR_BUSY theo hành vi D10), #30, bridge.set_settings làm tròn step, key mảng theo từng phần tử, UNKNOWN_KEY cho MaskGroupBasedCorrections, compare ≤ 1024 px và ≤ 200 KB, stdout chỉ JSON-RPC) && pytest server/tests/test_bridge.py server/tests/test_server_tools.py -m lr -q (LR thật, mỗi lệnh ≤ 5 s)",
     "notes": "Covers stories: US3 (nền US1, US4, US6). Không heartbeat khi rảnh. LRSM_IMAGE_FALLBACK chỉ thêm nếu D4 trượt.",

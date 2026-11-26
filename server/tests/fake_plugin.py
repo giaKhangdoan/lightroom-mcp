@@ -3,6 +3,7 @@ import json
 import math
 import select
 import socket
+import struct
 import threading
 import time
 import uuid
@@ -15,6 +16,10 @@ from toy_render import toy_render
 
 KEYS = Path(__file__).resolve().parents[2] / 'plugin' / 'StyleMatch.lrplugin' / 'keys.json'
 
+
+
+# Fake plugins currently 'running Lightroom'; tests use this instead of looking for Lightroom.exe.
+LIVE = set()
 
 class FakePlugin:
     def __init__(self, directory):
@@ -33,11 +38,15 @@ class FakePlugin:
         self.needs_develop = self.snapshot_not_found = False
         self.readback_offset = 0
         self.disconnect_command = None
+        self.rebind_on_disconnect = True
+        self.dead_connections = 0
+        self.rebind_started = threading.Event()
         self.commands = []
         self.photo_id = 'photo-1'
         self.start()
 
     def start(self):
+        LIVE.add(self)
         self.stopped = False
         self.token = uuid.uuid4().hex
         self.sockets = []
@@ -68,6 +77,7 @@ class FakePlugin:
         self.thread.start()
 
     def stop(self):
+        LIVE.discard(self)
         self.stopped = True
         for sock in self.sockets:
             try:
@@ -135,6 +145,10 @@ class FakePlugin:
                         except FakeError as exc:
                             reply = {'id': msg['id'], 'ok': False,
                                      'error': {'code': str(exc), 'message': str(exc)}}
+                        if len(self.connections) > 1:
+                            ready, _, _ = select.select([self.connections[1]], [], [], 0)
+                            if ready and not self.connections[1].recv(1, socket.MSG_PEEK):
+                                self.connections.pop().close()
                         if len(self.connections) == 1:
                             while not self.stopped:
                                 try:
@@ -155,6 +169,38 @@ class FakePlugin:
             finally:
                 for conn in self.connections:
                     conn.close()
+                if self.connections and not self.stopped and self.rebind_on_disconnect:
+                    self.rebind_listeners()
+
+    def rebind_listeners(self):
+        try:
+            ports = [sock.getsockname()[1] for sock in self.sockets]
+            self.rebind_started.set()
+            ready, _, _ = select.select([self.sockets[0]], [], [], 0.15)
+            if ready:
+                dead, _ = self.sockets[0].accept()
+                self.dead_connections += 1
+                self.sockets[0].close()
+                # Windows resets connections queued on a listener that goes away; mimic that.
+                dead.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('hh', 1, 0))
+                dead.close()
+            for sock in self.sockets:
+                sock.close()
+            time.sleep(0.12)
+            if self.stopped:
+                return
+            for index, port in enumerate(ports):
+                sock = socket.socket()
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                sock.bind(('127.0.0.1', port))
+                sock.listen(2)
+                sock.settimeout(0.2)
+                self.sockets[index] = sock
+        except OSError:
+            if not self.stopped:
+                raise
+        finally:
+            self.rebind_started.clear()
 
     def dispatch(self, msg):
         if msg.get('token') != self.token:

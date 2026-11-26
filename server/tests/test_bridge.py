@@ -279,3 +279,47 @@ def test_shared_second_client_busy(backend, tmp_path):
             await first.close()
             await second.close()
     asyncio.run(run())
+
+
+def test_sequential_disconnect_rebind_race(backend):
+    import random
+    import time
+
+    async def run():
+        gaps = [0, 0, 0.5, 2, 0] + [random.Random(724 + n).uniform(0, 0.15) for n in range(8)]
+        for index, gap in enumerate(gaps):
+            if index == 1:
+                assert await asyncio.wait_for(asyncio.to_thread(backend.rebind_started.wait), 2)
+            bridge = Bridge(backend.path)
+            start = time.monotonic()
+            try:
+                await asyncio.wait_for(bridge.call('ping'), 2)
+                assert time.monotonic() - start < 2
+            finally:
+                await bridge.close()
+            await asyncio.sleep(gap)
+        assert backend.dead_connections > 0
+    asyncio.run(run())
+
+
+# Captured at import, before conftest's autouse fixture swaps in the fake-plugin check.
+from lr_style_mcp.bridge import _lightroom_running as REAL_LIGHTROOM_CHECK  # noqa: E402
+
+
+@pytest.mark.parametrize(('returncode', 'output', 'expected'), [
+    (0, b'Lightroom.exe  1234 Console', True), (0, b'INFO: No tasks are running', False),
+    (1, b'ERROR: WMI', True)])
+def test_lightroom_running_check(monkeypatch, returncode, output, expected):
+    import lr_style_mcp.bridge as module
+    if module.os.name != 'nt':
+        pytest.skip('Windows only')
+    class Process:
+        def __init__(self):
+            self.returncode = None
+        async def communicate(self):
+            self.returncode = returncode
+            return output, b''
+    async def fake_exec(*args, **kwargs):
+        return Process()
+    monkeypatch.setattr(module.asyncio, 'create_subprocess_exec', fake_exec)
+    assert asyncio.run(REAL_LIGHTROOM_CHECK()) is expected

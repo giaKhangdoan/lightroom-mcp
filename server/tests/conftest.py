@@ -19,6 +19,12 @@ def bridge_guard(request, tmp_path, monkeypatch):
         if not path.is_file():
             pytest.skip('No real bridge.json')
         return
+    # The real Lightroom may be running on this machine; in fake tests 'Lightroom runs' = a fake is up.
+    import fake_plugin
+    from lr_style_mcp import bridge as bridge_module
+    async def fake_running():
+        return bool(fake_plugin.LIVE)
+    monkeypatch.setattr(bridge_module, '_lightroom_running', fake_running)
     existing = os.environ.get('LRSM_BRIDGE_FILE')
     if existing:
         assert Path(existing).resolve().is_relative_to(tmp_path.resolve()), 'Unsafe LRSM_BRIDGE_FILE'

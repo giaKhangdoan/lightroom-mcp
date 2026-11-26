@@ -277,3 +277,10 @@ Kết quả:
 - Đã thử siết cổng Stage B (max bin > 0,5 × ngưỡng): không hết 3,92 và làm #11 hỏng lại → đã hoàn tác.
 
 Người dùng chọn **A: giữ WB trước** (tránh tự thêm grading vô cớ), ghi các nhóm T3 là giới hạn đã biết bằng `xfail(strict=True)`, ngưỡng giữ nguyên, đo lại trên Lightroom ở phase 06/10. #13 sodium xfail hiện là 6,69 b*. T5 (có nhiễu) cũng lên ~3,92 b* (trước là 3,039); quyết định WB trước của người dùng bao gồm cả mức này. Từ vòng 9, xfail chỉ bao đúng phần kiểm b*; các tiêu chí khác vẫn assert bình thường. Riêng #13 (sodium cực mạnh) được chấp nhận cả kịch bản, gồm b* và slider sat 98/100 sát biên, nên cả hai assert của #13 đều là xfail.
+
+## Phase 05 – kết nối thực tế (2026-11-26)
+
+- Sau mỗi lần client ngắt, LrSocket mở lại cả hai cổng và từ chối kết nối khoảng 2 s; mỗi lần thử connect bị từ chối trên Windows tốn khoảng 2 s.
+- Client (`bridge.py`) giữ kết nối gửi lệnh và chỉ thay nó khi socket bị reset; kiểm tiến trình `Lightroom.exe` để báo `LR_NOT_CONNECTED` ngay khi LR tắt.
+- Đo trên LR thật: 20/20 lần nối liên tiếp OK, tối đa 1,0 s.
+- **Lệch spec đã chấp nhận (#22):** nếu LR đang mở nhưng plugin không chạy (bridge.json cũ, cổng đóng), client thử tới hết 15 s rồi mới báo `LR_NOT_CONNECTED`, thay vì ≤ 2 s. Đây là đánh đổi để không báo nhầm trong khoảng ~2 s plugin mở lại cổng. Khi LR tắt hẳn thì vẫn báo ngay.

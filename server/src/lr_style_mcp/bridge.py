@@ -21,7 +21,7 @@ class BridgeError(Exception):
 class Bridge:
     def __init__(self, path=None):
         self._path = Path(path) if path else None
-        self.writer = self.response_writer = self.reader = None
+        self.writer = self.response_writer = self.reader = self.request_reader = None
         self.config = self.keys = None
         self.lock = asyncio.Lock()
 
@@ -32,11 +32,18 @@ class Bridge:
                                   'lr-style-mcp' / 'bridge.json')
 
     async def close(self):
-        for writer in (self.writer, self.response_writer):
+        writers = (self.writer, self.response_writer)
+        for writer in writers:
             if writer:
                 writer.close()
-        self.writer = self.response_writer = self.reader = None
+        self.writer = self.response_writer = self.reader = self.request_reader = None
         self.keys = None
+        for writer in writers:
+            if writer:
+                try:
+                    await writer.wait_closed()
+                except (OSError, RuntimeError):
+                    pass
 
     async def _exchange(self, command, args, timeout):
         request_id = uuid.uuid4().hex
@@ -60,52 +67,57 @@ class Bridge:
                     return reply['result']
 
     async def _connect(self, timeout):
-        deadline = time.monotonic() + min(timeout, 15)
+        # After any client leaves, LrSocket re-listens both ports and refuses connections for ~2 s,
+        # so every extra connection we open makes things worse: keep the request socket and only
+        # replace it when writing to it fails (a listener it was queued on has gone away).
+        started = time.monotonic()
+        deadline = started + min(timeout, 15)
         connected = False
-        for attempt in range(2):
+        if not await _lightroom_running():  # a refused connect alone costs ~2 s on Windows
+            raise BridgeError('LR_NOT_CONNECTED', hint='Mở Lightroom và bật plugin Style Match.')
+        while time.monotonic() < deadline:
             try:
                 self.config = json.loads(self.path.read_text(encoding='utf-8'))
                 port = self.config['recv_port']
                 self.config['send_port'], self.config['token']
             except (OSError, ValueError, KeyError) as exc:
                 raise BridgeError('LR_NOT_CONNECTED', str(exc), 'Mở Lightroom và bật plugin Style Match.') from exc
-            started = time.monotonic()
-            attempt_end = deadline if attempt else started + (deadline - started) / 2
-            request_end = min(attempt_end, started + 0.7)
-            while time.monotonic() < request_end:
-                try:
-                    _, self.writer = await asyncio.wait_for(
-                        asyncio.open_connection('127.0.0.1', port), min(0.5, request_end - time.monotonic()))
-                    connected = True
-                    break
-                except (OSError, TimeoutError):
-                    await asyncio.sleep(min(0.1, max(0, request_end - time.monotonic())))
             if not self.writer:
-                continue
-            await asyncio.sleep(min(0.25, max(0, attempt_end - time.monotonic())))
-            while time.monotonic() < attempt_end:
                 try:
-                    self.reader, self.response_writer = await asyncio.wait_for(
-                        asyncio.open_connection('127.0.0.1', self.config['send_port']),
-                        min(0.5, max(0.001, attempt_end - time.monotonic())))
-                    info = await self._exchange('ping', {}, min(0.5, max(0.001, attempt_end - time.monotonic())))
-                    if time.monotonic() - started < 0.25:
-                        await asyncio.sleep(0.25 - (time.monotonic() - started))
-                        info = await self._exchange('ping', {}, min(0.5, max(0.001, attempt_end - time.monotonic())))
-                    self.keys = info['keys']
-                    return
-                except BridgeError:
+                    self.request_reader, self.writer = await asyncio.wait_for(
+                        asyncio.open_connection('127.0.0.1', port),
+                        min(2.5, max(0.001, deadline - time.monotonic())))
+                except (OSError, TimeoutError):
+                    if time.monotonic() - started >= 1.0 and not await _lightroom_running():
+                        raise BridgeError('LR_NOT_CONNECTED', hint='Mở Lightroom và bật plugin Style Match.')
+                    await asyncio.sleep(min(0.2, max(0, deadline - time.monotonic())))
+                    continue
+                connected = True
+                await asyncio.sleep(min(0.25, max(0, deadline - time.monotonic())))
+            try:
+                self.reader, self.response_writer = await asyncio.wait_for(
+                    asyncio.open_connection('127.0.0.1', self.config['send_port'], limit=1024 * 1024),
+                    min(2.5, max(0.001, deadline - time.monotonic())))
+                info = await self._exchange('ping', {}, min(1.0, max(0.001, deadline - time.monotonic())))
+                self.keys = info['keys']
+                return
+            except BridgeError:
+                await self.close()
+                raise
+            except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+                await self.close()  # the request socket died; open a fresh one
+            except (OSError, TimeoutError, ConnectionError, ValueError, KeyError):
+                if self.response_writer:
+                    self.response_writer.close()
+                self.reader = self.response_writer = None
+                if self.writer and self.writer.is_closing():
                     await self.close()
-                    raise
-                except (OSError, TimeoutError, ConnectionError, ValueError, KeyError):
-                    if self.response_writer:
-                        self.response_writer.close()
-                    self.reader = self.response_writer = None
-                    await asyncio.sleep(min(0.05, max(0, attempt_end - time.monotonic())))
-            await self.close()
+            await asyncio.sleep(min(0.1, max(0, deadline - time.monotonic())))
+        await self.close()
         if not connected:
             raise BridgeError('LR_NOT_CONNECTED', hint='Mở Lightroom và bật plugin Style Match.')
-        raise BridgeError('LR_BUSY', hint='Chỉ chạy một client MCP một lúc.')
+        raise BridgeError('LR_BUSY', hint='Chỉ chạy một client MCP một lúc, và đóng hộp thoại đang mở '
+                                          'trong Lightroom nếu có.')
 
     async def call(self, command, *, timeout=None, **args):
         default = 45 if command.startswith('mask') else 30 if command == 'render_preview' else 10
@@ -163,3 +175,27 @@ class Bridge:
         if deadline is not None:
             kwargs['timeout'] = max(0, deadline - time.monotonic())
         return await self.call('set_settings', photo_id=photo_id, settings=values, **kwargs)
+
+
+async def _lightroom_running():
+    """Cheap check that tells 'Lightroom closed' apart from 'plugin is re-listening'.
+
+    When unsure (tasklist failed or is unavailable) assume it runs, so we never report a false
+    LR_NOT_CONNECTED; the 15 s handshake deadline still ends the wait.
+    """
+    if os.name != 'nt':
+        return True
+    process = None
+    try:
+        process = await asyncio.create_subprocess_exec(
+            'tasklist', '/FI', 'IMAGENAME eq Lightroom.exe', '/NH',
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL, creationflags=0x08000000)  # CREATE_NO_WINDOW
+        output, _ = await asyncio.wait_for(process.communicate(), 3)
+    except Exception:
+        if process and process.returncode is None:
+            process.kill()
+        return True
+    if process.returncode != 0:
+        return True
+    return b'lightroom.exe' in output.lower()
