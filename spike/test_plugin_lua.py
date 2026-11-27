@@ -643,7 +643,7 @@ def test_mask_readback_tolerance_and_failed_delete(tmp_path):
 def test_plugin_manifest_version():
     lua = runtime()
     info = lua.execute((PLUGIN / 'Info.lua').read_text(encoding='utf-8'))
-    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 6)
+    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 7)
 
 
 def test_local_probe_restores_after_controller_error(tmp_path):
@@ -1064,6 +1064,9 @@ def test_ensure_develop_settles_only_after_transition(tmp_path):
         sleeps, target = {}, nil
         commands.ensureDevelop(photo)
         assert(#sleeps == 2 and sleeps[1] == .1 and sleeps[2] == .5)
+        sleeps, target, module = {}, photo, 'develop'
+        commands.ensureDevelop(photo, true)
+        assert(#sleeps == 1 and sleeps[1] == .5)
     """)
 
 

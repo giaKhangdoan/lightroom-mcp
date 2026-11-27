@@ -94,7 +94,7 @@ local function write(catalog, photo, checkTarget, allowed, name, fn)
 end
 
 function commands.ping(_, allowed)
-    return { lr_version = app.versionTable(), plugin_version = '0.5.6',
+    return { lr_version = app.versionTable(), plugin_version = '0.5.7',
         has_mask_api = type(controller.getAllMasks) == 'function'
             and type(controller.createNewMask) == 'function',
         catalog_path = app.activeCatalog():getPath(), catalog_allowed = allowed(), keys = keyTable }
@@ -290,8 +290,9 @@ function commands.snapshot_restore(args, allowed)
     return { readback = current }
 end
 
-function commands.ensureDevelop(photo)
-    local settle = view.getCurrentModuleName() ~= 'develop'
+-- photoChanged: the selection just moved to another photo; Develop needs time to load it before AI masks.
+function commands.ensureDevelop(photo, photoChanged)
+    local settle = photoChanged or view.getCurrentModuleName() ~= 'develop'
     if settle then view.switchToModule('develop') end
     for _ = 1, 50 do
         if view.getCurrentModuleName() == 'develop' and app.activeCatalog():getTargetPhoto() == photo then

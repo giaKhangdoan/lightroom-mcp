@@ -125,7 +125,7 @@ return function(commands, h)
                 tasks.sleep(0.1)
             until date.currentTime() - start >= 5
             if id(catalog:getTargetPhoto()) ~= args.photo_id then h.fail('SELECTION_FAILED') end
-            commands.ensureDevelop(photo)
+            commands.ensureDevelop(photo, true)
         end)
         if not ok then
             local restoreOk, restore = tasks.pcall(commands.selection_restore, {}, allowed)
