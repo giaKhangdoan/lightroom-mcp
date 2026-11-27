@@ -200,7 +200,8 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
             stale = 0
         elif not probing:
             stale += 1
-        if threshold_score < threshold and threshold_distance(best[2]) < threshold and not (crs and count < 3):
+        if (threshold_score < threshold and threshold_distance(best[2]) < threshold and
+                not (crs and not applying_0b and stage != "grading")):
             current_mid = (ref_fp.tint_valid & initial_fp.tint_valid & fp.tint_valid &
                            (L_BINS >= 45) & (L_BINS <= 75))
             if not np.any(current_mid):
@@ -333,10 +334,6 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
         comparable = ref_fp.tint_valid & initial_fp.tint_valid & baseline.tint_valid
         errors = np.linalg.norm(ref_fp.tint - baseline.tint, axis=1)
         mid = comparable & (L_BINS >= 45) & (L_BINS <= 75)
-        if not np.any(mid):
-            warnings.append("No comparable tint bins in L45–L75 after WB")
-            stop = "no_comparable_bins"
-            raise StopMatch
         grading_needed = bool(np.any(mid) and np.sqrt(np.mean(errors[mid] ** 2)) > threshold)
         zone_enabled = {}
         for index, (_, sat) in enumerate(zones):
@@ -443,7 +440,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
         settings.update({key: crs_values[key] for key in fixed_crs})
         free = [key for key in free if key not in fixed_crs]
         if fixed_crs:
-            reference_settings = {**start, **{key: settings[key] for key in fixed_crs}}
+            reference_settings = {**stage_a_settings, **{key: settings[key] for key in fixed_crs}}
             applying_0b = True
             reference_fp = run(reference_settings)
             applying_0b = False
@@ -454,6 +451,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
             settings, initial = dict(best[1]), best[2]
         stale = 0
         current_mid = (ref_fp.tint_valid & initial_fp.tint_valid & initial.tint_valid &
+                       (ref_fp.tint_confidence > 0) & (initial.tint_confidence > 0) &
                        (L_BINS >= 45) & (L_BINS <= 75))
         if not np.any(current_mid):
             warnings.append("No comparable tint bins in L45–L75 after initialization")

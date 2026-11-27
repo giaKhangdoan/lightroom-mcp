@@ -1106,3 +1106,59 @@ def test_raw_temperature_near_bound(renders, monkeypatch):
     assert seen[0] == 2100
     assert starts and np.all(starts[0][1] <= starts[0][0]) and np.all(starts[0][0] <= starts[0][2])
     assert report["solver_status"] is None or report["solver_status"]["flag"] >= 0
+
+
+@pytest.mark.parametrize("brightness,lose_after", [("match", "brightness"), ("keep", "crs")])
+def test_completed_stage_survives_missing_bins(renders, brightness, lose_after):
+    _, fp = renders("sky", ())
+    ref = replace(fp, tint=np.zeros((6, 2)), tint_valid=np.ones(6, bool),
+                  tint_confidence=np.ones(6), median_l=fp.median_l + (15 if brightness == "match" else 0),
+                  grayscale=False)
+    def evaluate(settings):
+        tint = np.full((6, 2), 10.0 - settings.get("IncrementalTint", 0) / 2)
+        missing = (settings.get("Exposure2012", 0) != 0 if lose_after == "brightness"
+                   else "Shadows2012" in settings)
+        return replace(fp, tint=tint, tint_valid=np.full(6, not missing),
+                       tint_confidence=np.ones(6),
+                       median_l=fp.median_l + 15 * settings.get("Exposure2012", 0))
+    start = {"IncrementalTint": 0, "Exposure2012": 0}
+    result, report = match(ref, evaluate, start, GAINS, KEYS, brightness, 30, "jpeg", 1.61,
+                           crs={"crs:Shadows2012": 40}, now=lambda: 0, noise=0)
+    assert result["Shadows2012"] == 40
+    assert result["IncrementalTint"] != 0
+    if brightness == "match":
+        assert result["Exposure2012"] != 0
+        assert "Exposure2012" in report["changed"]
+    else:
+        assert result["Exposure2012"] == 0
+    assert set(report["changed"]) >= {"IncrementalTint", "Shadows2012"}
+    assert report["stop_reason"] == "no_comparable_bins" and report["warnings"]
+
+
+def test_reference_settings_applied_when_wb_meets_threshold(renders):
+    _, fp = renders("sky", ())
+    ref = replace(fp, tint=np.zeros((6, 2)), tint_valid=np.ones(6, bool),
+                  tint_confidence=np.ones(6), grayscale=False)
+    def evaluate(settings):
+        tint = np.full((6, 2), 10.0 - settings.get("IncrementalTint", 0) / 2)
+        return replace(fp, tint=tint, tint_valid=np.ones(6, bool), tint_confidence=np.ones(6))
+    start = {"IncrementalTint": 0, "Exposure2012": 0}
+    wb, wb_report = match(ref, evaluate, start, GAINS, KEYS, "keep", 30, "jpeg", 1.61,
+                          now=lambda: 0, noise=0)
+    result, report = match(ref, evaluate, start, GAINS, KEYS, "keep", 30, "jpeg", 1.61,
+                           crs={"crs:Shadows2012": 40}, now=lambda: 0, noise=0)
+    assert wb_report["stop_reason"] == "threshold" and wb["IncrementalTint"] != 0
+    assert result["IncrementalTint"] == wb["IncrementalTint"] and result["Shadows2012"] == 40
+    assert set(report["changed"]) >= {"IncrementalTint", "Shadows2012"}
+    assert report["stop_reason"] == "threshold" and len(report["changed"]) <= 25
+
+
+def test_missing_bins_at_start_does_not_apply_reference_settings(renders):
+    _, fp = renders('sky', ())
+    ref = replace(fp, tint_valid=np.ones(6, bool), tint_confidence=np.ones(6), grayscale=False)
+    invalid = replace(fp, tint_valid=np.zeros(6, bool), tint_confidence=np.zeros(6))
+    start = {'Exposure2012': 0.3}
+    settings, report = match(ref, lambda _: invalid, start, GAINS, KEYS, 'match', 30, 'jpeg', 1.61,
+                             crs={'crs:Shadows2012': 40}, now=lambda: 0)
+    assert settings == start and report['changed'] == {}
+    assert report['stop_reason'] == 'no_comparable_bins' and report['evaluations'] == 1
