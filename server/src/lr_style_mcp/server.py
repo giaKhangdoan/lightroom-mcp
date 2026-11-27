@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
+import uuid
 import threading
 import anyio
 import tempfile
@@ -411,9 +413,218 @@ async def match_style(reference_path: str, brightness: str = 'keep', time_budget
         return result_report or error(BridgeError('FINALIZE_TIMEOUT'))
 
 
+LOCAL_PARAMS = {
+    'Exposure': ('local_Exposure', 4), 'Contrast': ('local_Contrast', 100),
+    'Highlights': ('local_Highlights', 100), 'Shadows': ('local_Shadows', 100),
+    'Temp': ('local_Temperature', 100), 'Tint': ('local_Tint', 100),
+    'Saturation': ('local_Saturation', 100), 'Clarity': ('local_Clarity', 100),
+    'Dehaze': ('local_Dehaze', 100),
+}
+
+
+def number_in(value, lo, hi):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value) and lo <= value <= hi)
+
+
+async def mask_session(photo, catalog):
+    current = await bridge.call('get_settings', photo_id=photo['photo_id'])
+    found = session.latest(catalog, photo['photo_id'])
+    if not found or session.differences(current, found[1]['last_written_settings'], bridge.keys):
+        found = await open_session(catalog, photo, current)
+    elif not found[1].get('snapshot_id'):
+        path, data = found
+        result = await bridge.call('snapshot_create', photo_id=photo['photo_id'],
+                                   name=f"StyleMatch {data['started_at']}")
+        data['snapshot_id'] = result['snapshot_id']
+        save_session(path, data)
+    if not found[1].get('snapshot_id'):
+        raise BridgeError('SNAPSHOT_FAILED', 'A snapshot is required before editing masks')
+    return found
+
+
+async def stable_settings(photo_id, before=None):
+    # LrDevelopController edits reach getDevelopSettings ~2-3 s later (measured on LrC 13); pass `before`
+    # to wait for that commit, else a later masks_write appends to a stale array and LR's commit drops it.
+    deadline = time.monotonic() + 8
+    previous = None
+    while time.monotonic() < deadline:
+        try:
+            current = await bridge.call('get_settings', photo_id=photo_id,
+                                        timeout=max(0, deadline - time.monotonic()))
+        except BridgeError as exc:
+            if exc.code == 'LR_BLOCKED':
+                raise BridgeError('READBACK_TIMEOUT', 'Mask settings did not become stable') from exc
+            raise
+        if current == previous and current != before:
+            return current
+        previous = current
+        await asyncio.sleep(min(.1, max(0, deadline - time.monotonic())))
+    raise BridgeError('READBACK_TIMEOUT', 'Mask settings did not become stable')
+
+
+async def mask_operation(command, args, write=True, owned=False):
+    if operation_lock.locked() or pending_render is not None:
+        return error(BridgeError('BUSY'))
+    async with operation_lock:
+        try:
+            info = await bridge.call('ping')
+            if not info.get('catalog_allowed'):
+                raise BridgeError('CATALOG_NOT_ALLOWED')
+            photo = await selected()
+            if not write:
+                return await bridge.call(command, photo_id=photo['photo_id'], **args)
+            if owned:
+                found = session.latest(info['catalog_path'], photo['photo_id'])
+                if not found or args['mask_id'] not in found[1].get('tool_masks', []):
+                    raise BridgeError('NOT_OWNED')
+            path, data = await mask_session(photo, info['catalog_path'])
+            if owned and args['mask_id'] not in data.get('tool_masks', []):
+                raise BridgeError('NOT_OWNED')
+            touched = data.get('masks_touched', False)
+            data['masks_touched'] = True
+            save_session(path, data)
+            before = None
+            if command in ('mask_create', 'mask_set', 'mask_delete'):
+                before = await bridge.call('get_settings', photo_id=photo['photo_id'])
+            try:
+                result = await bridge.call(command, photo_id=photo['photo_id'], **args)
+            except BridgeError as exc:
+                if exc.code in ('MASK_NOT_FOUND', 'TARGET_CHANGED'):  # rejected before any write
+                    data['masks_touched'] = touched
+                    save_session(path, data)
+                raise
+            if command == 'mask_create':
+                data.setdefault('tool_masks', []).append(result['mask_id'])
+                save_session(path, data)
+            if not result.get('changed', True):
+                before = None
+            data['last_written_settings'] = await stable_settings(photo['photo_id'], before)
+            if command == 'mask_delete':
+                data['tool_masks'].remove(args['mask_id'])
+            save_session(path, data)
+            return result
+        except (BridgeError, ValueError, OSError) as exc:
+            return error(exc)
+
+
+@server.tool()
+async def mask_create(kind: str) -> dict:
+    """Create an AI subject, sky or background mask on the selected photo."""
+    if kind not in ('subject', 'sky', 'background'):
+        return error(BridgeError('UNSUPPORTED', 'Supported kinds: subject, sky, background'))
+    return await mask_operation('mask_create', {'kind': kind})
+
+
+@server.tool()
+async def mask_set(mask_id: str, params: dict) -> dict:
+    """Set local adjustments on a mask; values outside the allowed range are rejected."""
+    if not isinstance(params, dict) or any(k not in LOCAL_PARAMS or not number_in(v, -LOCAL_PARAMS[k][1],
+                                                                               LOCAL_PARAMS[k][1])
+                                           for k, v in params.items()):
+        return error(BridgeError('INVALID_ARGUMENT', 'Invalid mask parameter or range'))
+    return await mask_operation('mask_set', {'mask_id': mask_id,
+                                              'params': {LOCAL_PARAMS[k][0]: v for k, v in params.items()}})
+
+
+@server.tool()
+async def mask_list() -> dict:
+    """List all masks on the selected photo."""
+    return await mask_operation('mask_list', {}, write=False)
+
+
+@server.tool()
+async def mask_delete(mask_id: str) -> dict:
+    """Delete a mask created in the current session."""
+    return await mask_operation('mask_delete', {'mask_id': mask_id}, owned=True)
+
+
+def sensor_point(x, y, settings):
+    orientation = settings.get('orientation') or 'AB'
+    transforms = {'AB': (x, y), 'BA': (1-x, y), 'CD': (1-x, 1-y), 'DC': (x, 1-y),
+                  'CB': (y, x), 'BC': (y, 1-x), 'AD': (1-y, 1-x), 'DA': (1-y, x)}
+    if orientation not in transforms:
+        raise BridgeError('UNSUPPORTED', 'Unknown orientation')
+    x, y = transforms[orientation]
+    left, top = settings.get('CropLeft', 0), settings.get('CropTop', 0)
+    right, bottom = settings.get('CropRight', 1), settings.get('CropBottom', 1)
+    x, y = left + x * (right-left), top + y * (bottom-top)
+    angle = math.radians(settings.get('CropAngle') or 0)
+    cx, cy = (left+right)/2, (top+bottom)/2
+    return (cx + (x-cx)*math.cos(angle) - (y-cy)*math.sin(angle),
+            cy + (x-cx)*math.sin(angle) + (y-cy)*math.cos(angle))
+
+
+@server.tool()
+async def add_light(kind: str, x: float, y: float, size: float = .2, angle: float = 0,
+                    feather: float = 50, exposure: float = 0, temp: float = 0, tint: float = 0) -> dict:
+    """Add a radial or linear gradient at display coordinates."""
+    if (kind not in ('radial', 'linear') or not number_in(x, 0, 1) or not number_in(y, 0, 1)
+            or not number_in(size, .001, 2) or not number_in(angle, -360, 360)
+            or not number_in(feather, 0, 100) or not number_in(exposure, -4, 4)
+            or not number_in(temp, -100, 100) or not number_in(tint, -100, 100)):
+        return error(BridgeError('INVALID_ARGUMENT', 'Invalid gradient schema'))
+    if operation_lock.locked() or pending_render is not None:
+        return error(BridgeError('BUSY'))
+    async with operation_lock:
+        try:
+            info = await bridge.call('ping')
+            if not info.get('catalog_allowed'):
+                raise BridgeError('CATALOG_NOT_ALLOWED')
+            photo = await selected()
+            path, data = await mask_session(photo, info['catalog_path'])
+            settings = data['last_written_settings']
+            sx, sy = sensor_point(x, y, settings)
+            ident = str(uuid.uuid4()).upper()
+            component = {'MaskID': str(uuid.uuid4()).upper(), 'MaskSyncID': uuid.uuid4().hex.upper(),
+                         'MaskName': 'Gradient', 'MaskActive': True, 'MaskInverted': False,
+                         'MaskValue': 1, 'MaskBlendMode': 0}
+            radians = math.radians(angle)
+            dx, dy = math.cos(radians), math.sin(radians)
+            if kind == 'radial' and not settings.get('CropAngle'):
+                # Axis-aligned box with Angle=0 is the form spike D1 proved; orientation/crop map axes onto axes.
+                xs, ys = zip(*(sensor_point(px, py, settings) for px, py in
+                               ((x - size/2, y), (x + size/2, y), (x, y - size/2), (x, y + size/2))))
+                component.update(What='Mask/CircularGradient', Left=min(xs), Right=max(xs), Top=min(ys),
+                                 Bottom=max(ys), Angle=0, Feather=feather, Midpoint=50, Roundness=0,
+                                 Flipped=False, Version=2)
+            elif kind == 'radial':
+                ax, ay = sensor_point(x + dx*size/2, y + dy*size/2, settings)
+                bx, by = sensor_point(x - dy*size/2, y + dx*size/2, settings)
+                a = np.array([[ax-sx, bx-sx], [ay-sy, by-sy]])
+                eigenvalues, vectors = np.linalg.eigh(a @ a.T)
+                radius_y, radius_x = np.sqrt(np.maximum(eigenvalues, 0))
+                theta = math.degrees(math.atan2(vectors[1, 1], vectors[0, 1]))
+                component.update(What='Mask/CircularGradient', Left=sx-radius_x, Right=sx+radius_x,
+                                 Top=sy-radius_y, Bottom=sy+radius_y, Angle=theta, Feather=feather,
+                                 Midpoint=50, Roundness=0, Flipped=False, Version=2)
+            else:
+                width = size * max(feather / 100, .01)
+                full_x, full_y = sensor_point(x-dx*width/2, y-dy*width/2, settings)
+                zero_x, zero_y = sensor_point(x+dx*width/2, y+dy*width/2, settings)
+                component.update(What='Mask/Gradient', FullX=full_x, FullY=full_y, ZeroX=zero_x, ZeroY=zero_y)
+            entry = {'What': 'Correction', 'CorrectionID': ident, 'CorrectionSyncID': uuid.uuid4().hex.upper(),
+                     'CorrectionName': 'Light', 'CorrectionActive': True, 'CorrectionAmount': 1,
+                     'CorrectionMasks': [component]}
+            # Lightroom drops zero-valued local keys, so sending them would fail the readback (smoke 2026-11-26).
+            local = {'LocalExposure2012': exposure/4, 'LocalTemperature': temp/100, 'LocalTint': tint/100}
+            entry.update({key: value for key, value in local.items() if value})
+            data['masks_touched'] = True
+            save_session(path, data)
+            await bridge.call('masks_write', photo_id=photo['photo_id'], append=entry)
+            data.setdefault('tool_masks', []).append(ident)
+            save_session(path, data)
+            data['last_written_settings'] = await stable_settings(photo['photo_id'])
+            save_session(path, data)
+            return {'mask_id': ident, 'sensor_point': [sx, sy],
+                    'warning': 'CropAngle conversion is unverified on Lightroom' if settings.get('CropAngle') else None}
+        except (BridgeError, ValueError, OSError, TypeError) as exc:
+            return error(exc)
+
+
 @server.tool()
 async def revert_last(confirm: bool = False) -> dict:
-    """Restore the last session's global settings. Pass confirm=true only after the user explicitly agrees."""
+    """Restore global settings and the tool's masks; confirm=true only after the user explicitly agrees."""
     if operation_lock.locked() or pending_render is not None:
         return error(BridgeError('BUSY'))
     async with operation_lock:
@@ -426,9 +637,15 @@ async def revert_last(confirm: bool = False) -> dict:
             path, data = found
             current = await bridge.call('get_settings', photo_id=photo['photo_id'])
             diff = session.differences(current, data['last_written_settings'], bridge.keys)
+            masks_changed = (data.get('masks_touched') and
+                             (current.get('MaskGroupBasedCorrections') or []) !=
+                             (data['last_written_settings'].get('MaskGroupBasedCorrections') or []))
+            if not data.get('masks_touched'):
+                diff = [key for key in diff if key != 'MaskGroupBasedCorrections']
             if diff and not confirm:
-                return {'error': {'code': 'NEEDS_CONFIRM', 'message': 'Settings changed since the session.',
-                                  'fields': diff}}
+                message = ('Masks added or changed since the session will be removed by revert.' if masks_changed
+                           else 'Settings changed since the session.')
+                return {'error': {'code': 'NEEDS_CONFIRM', 'message': message, 'fields': diff}}
             table = bridge.keys['keys']
             values = {key: data['start_settings'].get(key, table[key]['default']) for key in data['written_keys']}
             if values:
@@ -438,9 +655,49 @@ async def revert_last(confirm: bool = False) -> dict:
             current = await bridge.call('get_settings', photo_id=photo['photo_id'])
             actual = {key: current.get(key, table[key]['default']) for key in values}
             diff = session.differences(actual, values, table)
+            masks_restored, mask_differences = '100%', []
+            expected = data['start_settings'].get('MaskGroupBasedCorrections') or []
+            if data.get('masks_touched'):
+                try:
+                    await bridge.call('masks_write', photo_id=photo['photo_id'], replace=expected)
+                except BridgeError as exc:
+                    if exc.code != 'GRADIENT_WRITE_FAILED':
+                        raise
+                current = await stable_settings(photo['photo_id'])
+                data['last_written_settings'] = current
+                save_session(path, data)
+                if (current.get('MaskGroupBasedCorrections') or []) != expected:
+                    try:
+                        if not data.get('snapshot_id'):
+                            raise BridgeError('SNAPSHOT_NOT_FOUND')
+                        await bridge.call('snapshot_restore', photo_id=photo['photo_id'],
+                                          snapshot_id=data['snapshot_id'])
+                    except BridgeError as exc:
+                        if exc.code not in ('SNAPSHOT_NOT_FOUND', 'SNAPSHOT_FAILED', 'UNSUPPORTED'):
+                            raise
+                    current = await stable_settings(photo['photo_id'])
+                    data['last_written_settings'] = current
+                    save_session(path, data)
+                    if (current.get('MaskGroupBasedCorrections') or []) != expected:
+                        masks_restored = 'partial'
+                        for ident in list(data.get('tool_masks', [])):
+                            try:
+                                await bridge.call('mask_delete', photo_id=photo['photo_id'], mask_id=ident)
+                            except BridgeError as exc:
+                                if exc.code != 'MASK_NOT_FOUND':  # already gone counts as deleted
+                                    raise
+                            current = await stable_settings(photo['photo_id'])
+                            data['last_written_settings'] = current
+                            data['tool_masks'].remove(ident)
+                            save_session(path, data)
+                        if (current.get('MaskGroupBasedCorrections') or []) != expected:
+                            mask_differences = ['MaskGroupBasedCorrections']
+            actual = {key: current.get(key, table[key]['default']) for key in values}
+            diff = session.differences(actual, values, table)
             if not diff:
                 data['status'] = 'reverted'
                 save_session(path, data)
-            return {'restored': '100%' if not diff else None, 'differences': diff}
+            return {'restored': '100%' if not diff else None, 'differences': diff,
+                    'masks_restored': masks_restored, 'mask_differences': mask_differences}
         except (BridgeError, OSError, ValueError) as exc:
             return error(exc)

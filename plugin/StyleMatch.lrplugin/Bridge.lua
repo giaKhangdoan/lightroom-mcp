@@ -55,7 +55,8 @@ end
 
 local reads = { ping = true, get_selected_photo = true, get_settings = true, render_preview = true }
 local handlers = { ping = true, get_selected_photo = true, get_settings = true, set_settings = true,
-    render_preview = true, snapshot_create = true, snapshot_restore = true }
+    render_preview = true, snapshot_create = true, snapshot_restore = true,
+    mask_list = true, mask_create = true, mask_set = true, mask_delete = true, masks_write = true }
 
 local function dispatch(request)
     if type(request) ~= 'table' then error('invalid request') end
@@ -197,7 +198,7 @@ function bridge.start()
             if not state.pairFailed and state.receiver and state.sender then
                 state.offset = offset
                 write(paths.child(directory, 'bridge.json'), json.encode({ recv_port = state.recvPort,
-                    send_port = state.sendPort, token = token, plugin_version = '0.4.0',
+                    send_port = state.sendPort, token = token, plugin_version = '0.5.0',
                     started_at = os.time() }))
                 return true
             end

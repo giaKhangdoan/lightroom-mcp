@@ -72,8 +72,8 @@
   {
     "id": "phase-08-masks-and-light",
     "title": "Mask AI và vệt sáng (mask_*, add_light)",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-27: fake 251 passed/14 skipped/7 xfailed (server+spike). LrC 13.0.1 thật: real_masks_light (subject/sky/background + mask_set + radial 25%, revert) pass 57 s; real_indoor_sky → NO_DETECTION 24 s; real_radial tâm 25% đúng trên ảnh ngang/crop/dọc kèm compare (3/3, 97 s); match (04_crop, mẫu 03) → mask subject → radial → restart LR → revert 100% slider + mask 3/3 (239 s). Sửa khi smoke: bỏ key Local* = 0 (LR từ chối), so readback mask sai số 1e-4 (LR làm tròn ~6 chữ số), chờ LR ghi chỉnh LrDevelopController vào develop settings (trễ 2–3 s, nếu không add_light ghi lên mảng cũ và radial bị LR đè mất).",
     "user_visible_behavior": "AI tạo mask Subject/Sky/Background và chỉnh thông số local; add_light đặt gradient đúng vị trí nếu spike D1 GO, nếu không trả UNSUPPORTED kèm hướng dẫn vẽ tay; revert_last khôi phục cả mask.",
     "verification_command": "pytest server/tests/test_masks.py -q (fake: #1 #20 #26 #28, CATALOG_NOT_ALLOWED, NOT_OWNED, không đường nào gửi MaskGroupBasedCorrections ngoài add_light/revert; add_light chỉ gửi {append: entry}) && pytest server/tests/test_masks.py -m lr -q (mask hiện trong panel, lần 2 ≤ 5 s, NO_DETECTION ≤ 35 s, nếu D1 GO tâm gradient lệch ≤ 5%, revert toàn ảnh + mask sau restart LR 3/3)",
     "notes": "Covers stories: US4, US5, US6 (phần mask). Chờ D1/D3/D6. Người dùng: model AI mask đã tải, bấm OK khi có 'No sky detected', nhìn panel Masking.",

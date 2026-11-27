@@ -1,0 +1,491 @@
+import asyncio
+import copy
+import math
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+from lr_style_mcp import server as app, session
+from lr_style_mcp.bridge import Bridge, BridgeError
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def setup(backend, monkeypatch):
+    monkeypatch.setattr(app, 'bridge', Bridge(backend.path))
+
+
+def test_invalid_schemas_send_nothing(backend, monkeypatch):
+    async def check():
+        setup(backend, monkeypatch)
+        for args in ({'kind': 'radial', 'x': 1.5, 'y': .5},
+                     {'kind': 'linear', 'x': .5, 'y': .5, 'feather': -1},
+                     {'kind': 'spot', 'x': .5, 'y': .5}):
+            assert (await app.add_light(**args))['error']['code'] == 'INVALID_ARGUMENT'
+        assert (await app.mask_set('x', {'Exposure': 4.1}))['error']['code'] == 'INVALID_ARGUMENT'
+        assert (await app.mask_set('x', {'Temp': float('nan')}))['error']['code'] == 'INVALID_ARGUMENT'
+        assert (await app.mask_create('people'))['error']['code'] == 'UNSUPPORTED'
+        assert backend.commands == []
+    run(check())
+
+
+def test_masks_session_and_ownership(backend, monkeypatch):
+    async def check():
+        setup(backend, monkeypatch)
+        backend.settings['MaskGroupBasedCorrections'] = [
+            {'CorrectionID': f'user-{i}', 'params': {}} for i in range(20)]
+        result = await app.mask_create('subject')
+        assert 'mask_id' in result, result
+        ident = result['mask_id']
+        assert len((await app.mask_list())['masks']) == 21
+        assert (await app.mask_delete('user-0'))['error']['code'] == 'NOT_OWNED'
+        result = await app.mask_set(ident, {'Exposure': 1, 'Temp': 10, 'Saturation': -20})
+        assert result['values']['local_Exposure'] == 1
+        _, data = session.latest(backend.catalog_path, backend.photo_id)
+        assert ident in data['tool_masks']
+        assert data['last_written_settings'] == backend.settings
+        assert (await app.mask_delete(ident))['deleted'] == ident
+        assert len((await app.mask_list())['masks']) == 20
+        await app.bridge.close()
+    run(check())
+
+
+def test_catalog_and_target_guard(backend, monkeypatch):
+    async def check():
+        setup(backend, monkeypatch)
+        backend.catalog_not_allowed = True
+        for result in (await app.mask_create('subject'), await app.mask_set('x', {'Exposure': 1}),
+                       await app.add_light('radial', .25, .25)):
+            assert result['error']['code'] == 'CATALOG_NOT_ALLOWED'
+        backend.catalog_not_allowed = False
+        ident = (await app.mask_create('subject'))['mask_id']
+        other = copy.deepcopy(backend.photos['photo-2'])
+        backend.switch_target_after_n = len(backend.commands) + 2
+        assert (await app.mask_set(ident, {'Exposure': 1}))['error']['code'] == 'TARGET_CHANGED'
+        assert backend.photos['photo-2'] == other
+        await app.bridge.close()
+    run(check())
+
+
+@pytest.mark.parametrize('orientation,expected', [('AB', (.25, .25)), ('BC', (.25, .75)),
+                                                   ('CD', (.75, .75)), ('DA', (.75, .25))])
+@pytest.mark.parametrize('crop', [False, True])
+def test_sensor_coordinates(orientation, expected, crop):
+    settings = {'orientation': orientation}
+    if crop:
+        settings.update(CropLeft=.1, CropTop=.2, CropRight=.9, CropBottom=.8)
+        expected = (.1 + expected[0] * .8, .2 + expected[1] * .6)
+    assert app.sensor_point(.25, .25, settings) == pytest.approx(expected)
+
+
+def test_gradient_append_rollback_and_replace(backend, monkeypatch):
+    async def check():
+        setup(backend, monkeypatch)
+        original = [{'CorrectionID': 'user', 'nested': {'x': [1, 2, 3]}}]
+        backend.settings['MaskGroupBasedCorrections'] = copy.deepcopy(original)
+        result = await app.add_light('radial', .25, .25, exposure=1)
+        assert 'mask_id' in result, result
+        assert backend.settings['MaskGroupBasedCorrections'][0] == original[0]
+        calls = [args for name, args in backend.commands if name == 'masks_write']
+        assert len(calls) == 1 and 'append' in calls[0] and 'replace' not in calls[0]
+        assert calls[0]['append']['CorrectionMasks'][0]['Flipped'] is False
+        assert backend.settings['MaskGroupBasedCorrections'][-1]['CorrectionMasks'][0]['Flipped'] is True
+        before = copy.deepcopy(backend.settings['MaskGroupBasedCorrections'])
+        backend.gradient_write_fails = True
+        assert (await app.add_light('linear', .5, .5))['error']['code'] == 'GRADIENT_WRITE_FAILED'
+        assert backend.settings['MaskGroupBasedCorrections'] == before
+        backend.gradient_write_fails = False
+        result = await app.revert_last()
+        assert result['masks_restored'] == '100%', result
+        assert backend.settings['MaskGroupBasedCorrections'] == original
+        assert 'replace' in [a for c, a in backend.commands if c == 'masks_write'][-1]
+        index = max(i for i, (c, _) in enumerate(backend.commands) if c == 'masks_write')
+        assert [c for c, _ in backend.commands[index + 1:index + 3]] == ['get_settings', 'get_settings']
+        await app.bridge.close()
+    run(check())
+
+
+@pytest.mark.parametrize('mode', ['snapshot', 'partial', 'needs_develop'])
+def test_revert_fallback(backend, monkeypatch, mode):
+    async def check():
+        setup(backend, monkeypatch)
+        backend.settings['MaskGroupBasedCorrections'] = [{'CorrectionID': 'user'}]
+        assert 'mask_id' in await app.mask_create('subject')
+        backend.replace_mismatch = True
+        backend.snapshot_not_found = mode == 'partial'
+        backend.needs_develop = mode == 'needs_develop'
+        result = await app.revert_last()
+        if mode == 'needs_develop':
+            assert result['error']['code'] == 'NEEDS_DEVELOP'
+        else:
+            assert result['masks_restored'] == ('partial' if mode == 'partial' else '100%'), result
+            assert backend.settings['MaskGroupBasedCorrections'] == [{'CorrectionID': 'user'}]
+        await app.bridge.close()
+    run(check())
+
+
+def test_no_detection_ten_seconds(backend, monkeypatch):
+    async def check():
+        setup(backend, monkeypatch)
+        backend.no_detection.add('sky')
+        start = time.monotonic()
+        result = await app.mask_create('sky')
+        assert result['error']['code'] == 'NO_DETECTION'
+        assert result['error']['hint']
+        assert 10 <= time.monotonic() - start < 15
+        await app.bridge.close()
+    run(check())
+
+
+def test_mask_key_not_sent_by_public_global_set(backend, monkeypatch):
+    async def check():
+        setup(backend, monkeypatch)
+        assert (await app.lr_set_settings({'MaskGroupBasedCorrections': []}))['error']['code'] == 'UNKNOWN_KEY'
+        with pytest.raises(BridgeError):
+            await app.bridge.set_settings('photo-1', {'MaskGroupBasedCorrections': []})
+        assert not any('MaskGroupBasedCorrections' in args.get('settings', {}) for _, args in backend.commands)
+        await app.bridge.close()
+    run(check())
+
+
+@pytest.mark.lr
+def test_real_masks_light_and_revert(monkeypatch):
+    reference = os.environ.get('LRSM_TEST_REFERENCE')
+    if os.environ.get('LRSM_TEST_ALLOW_WRITES') != '1' or not reference:
+        pytest.skip('Set LRSM_TEST_ALLOW_WRITES=1 and LRSM_TEST_REFERENCE')
+    async def check():
+        monkeypatch.setattr(app, 'bridge', Bridge())
+        print('Select one outdoor photo in Develop; inspect Masking panel after each operation.')
+        async def compare_fast():
+            start = time.monotonic()
+            assert isinstance(await app.compare(reference), list)
+            assert time.monotonic() - start <= 5
+        for index, kind in enumerate(('subject', 'sky', 'background')):
+            start = time.monotonic()
+            result = await app.mask_create(kind)
+            assert 'mask_id' in result, result
+            assert time.monotonic() - start <= (30 if index == 0 else 5 if index == 1 else 30)
+            await compare_fast()
+            result = await app.mask_set(result['mask_id'], {'Exposure': 1, 'Temp': 10, 'Saturation': 10})
+            assert 'error' not in result, result
+            await compare_fast()
+        result = await app.add_light('radial', .25, .25, exposure=1)
+        assert 'mask_id' in result, result
+        await compare_fast()
+        input('Check the 3 AI masks and the radial centre at 25% from top/left, then press Enter to revert: ')
+        result = await app.revert_last()
+        assert result['masks_restored'] == '100%', result
+        await app.bridge.close()
+    run(check())
+
+
+def test_every_mcp_tool_respects_mask_write_boundary(backend, monkeypatch, tmp_path):
+    import json
+    from PIL import Image
+
+    async def check():
+        setup(backend, monkeypatch)
+        path = tmp_path / 'reference.jpg'
+        Image.new('RGB', (256, 256), (120, 110, 100)).save(path)
+        gains_path = Path(__file__).parent / 'data' / 'gains-toy.json'
+        gains = json.loads(gains_path.read_text(encoding='utf-8'))
+        monkeypatch.setattr(app, 'load_gains', lambda pv: gains)
+        def quick_match(reference, evaluate, original, gains, keys, brightness, deadline, *args, **kwargs):
+            settings = {'Exposure2012': .2}
+            fp = evaluate(settings)
+            kwargs['on_best'](settings, fp)
+            return settings, {'changed': {}, 'stop_reason': 'test'}
+        monkeypatch.setattr(app, 'match', quick_match)
+        calls = {
+            'lr_status': {}, 'lr_get_settings': {}, 'lr_set_settings': {'settings': {'Exposure2012': .1}},
+            'analyze_image': {'path': str(path)}, 'analyze_current': {}, 'view_current': {},
+            'compare': {'reference_path': str(path)},
+            'match_style': {'reference_path': str(path), 'time_budget_s': 10},
+            'mask_create': {'kind': 'subject'}, 'mask_list': {},
+        }
+        for name, args in calls.items():
+            result = await app.server.call_tool(name, args)
+            if name == 'match_style':
+                assert json.loads(result.content[0].text)['stop_reason'] == 'test'
+            if name == 'mask_create':
+                ident = json.loads(result.content[0].text)['mask_id']
+        await app.server.call_tool('mask_set', {'mask_id': ident, 'params': {'Exposure': 1}})
+        await app.server.call_tool('mask_delete', {'mask_id': ident})
+        await app.server.call_tool('add_light', {'kind': 'radial', 'x': .25, 'y': .25})
+        await app.server.call_tool('revert_last', {})
+        names = set(calls) | {'mask_set', 'mask_delete', 'add_light', 'revert_last'}
+        assert {tool.name for tool in await app.server.list_tools()} == names
+        writes = [(cmd, args) for cmd, args in backend.commands if cmd == 'masks_write']
+        assert len(writes) == 2 and 'append' in writes[0][1] and 'replace' in writes[1][1]
+        for cmd, args in backend.commands:
+            assert 'MaskGroupBasedCorrections' not in args.get('settings', {})
+            if cmd == 'masks_write':
+                assert set(args) in ({'photo_id', 'append'}, {'photo_id', 'replace'})
+        await app.bridge.close()
+    run(check())
+
+
+@pytest.mark.lr
+def test_real_indoor_sky(monkeypatch):
+    if os.environ.get('LRSM_TEST_ALLOW_WRITES') != '1':
+        pytest.skip('Set LRSM_TEST_ALLOW_WRITES=1 in a disposable test catalog')
+    async def check():
+        monkeypatch.setattr(app, 'bridge', Bridge())
+        input('Select the indoor photo with no sky in Develop, then press Enter: ')
+        start = time.monotonic()
+        result = await app.mask_create('sky')
+        assert result['error']['code'] == 'NO_DETECTION', result
+        assert time.monotonic() - start <= 35
+        assert 'masks' in await app.mask_list()
+        await app.bridge.close()
+    run(check())
+
+
+@pytest.mark.lr
+def test_real_match_mask_light_restart_revert(monkeypatch):
+    reference = os.environ.get('LRSM_TEST_REFERENCE')
+    if os.environ.get('LRSM_TEST_ALLOW_WRITES') != '1' or not reference:
+        pytest.skip('Set LRSM_TEST_ALLOW_WRITES=1 and LRSM_TEST_REFERENCE')
+    async def check():
+        monkeypatch.setattr(app, 'bridge', Bridge())
+        for attempt in range(3):
+            input(f'Pass {attempt + 1}: select a disposable photo match_style can change with this reference '
+                  '(test catalog: 04_crop with 03_trong_nha) in Develop, then press Enter: ')
+            result = await app.match_style(reference)
+            # the report always carries 'error' (None on success); an empty change set makes revert trivial
+            assert not result.get('error') and result.get('changed'), result
+            created = await app.mask_create('subject')
+            assert 'mask_id' in created, created
+            assert 'error' not in await app.mask_set(created['mask_id'], {'Exposure': 1, 'Temp': 10})
+            assert 'mask_id' in await app.add_light('radial', .25, .25, exposure=1)
+            print('Check the AI mask, slider values and radial centre at 25% in the Masking panel.')
+            await app.bridge.close()
+            input('Restart Lightroom, enable the plugin, select the same photo, then press Enter: ')
+            result = await app.revert_last()
+            assert result['restored'] == '100%' and result['masks_restored'] == '100%', result
+            print('Confirm the original masks and global adjustments are restored.')
+        await app.bridge.close()
+    run(check())
+
+
+def test_busy_and_snapshot_required(backend, monkeypatch):
+    async def check():
+        setup(backend, monkeypatch)
+        async with app.operation_lock:
+            assert (await app.mask_create('subject'))['error']['code'] == 'BUSY'
+            assert (await app.add_light('radial', .5, .5))['error']['code'] == 'BUSY'
+        backend.snapshot_fails = True
+        assert (await app.mask_create('subject'))['error']['code'] == 'SNAPSHOT_FAILED'
+        assert not any(cmd in ('mask_create', 'masks_write') for cmd, _ in backend.commands)
+        await app.bridge.close()
+    run(check())
+
+
+@pytest.mark.lr
+@pytest.mark.parametrize('description', ['uncropped landscape', 'cropped photo', 'portrait orientation'])
+def test_real_radial_location_and_compare(monkeypatch, description):
+    reference = os.environ.get('LRSM_TEST_REFERENCE')
+    if os.environ.get('LRSM_TEST_ALLOW_WRITES') != '1' or not reference:
+        pytest.skip('Set LRSM_TEST_ALLOW_WRITES=1 and LRSM_TEST_REFERENCE')
+    async def check():
+        monkeypatch.setattr(app, 'bridge', Bridge())
+        input(f'Select one {description} in Develop and press Enter: ')
+        result = await app.add_light('radial', .25, .25, exposure=1)
+        assert 'mask_id' in result, result
+        start = time.monotonic()
+        compared = await app.compare(reference)
+        assert isinstance(compared, list) and time.monotonic() - start <= 5
+        input('Check the gradient centre is at 25% from left and top, then press Enter to revert it: ')
+        assert (await app.revert_last())['masks_restored'] == '100%'
+        await app.bridge.close()
+    run(check())
+
+
+def test_crop_angle_rotation_is_reported(backend, monkeypatch):
+    async def check():
+        setup(backend, monkeypatch)
+        backend.settings.update(orientation='AB', CropAngle=90)
+        assert app.sensor_point(.25, .25, backend.settings) == pytest.approx((.75, .25))
+        result = await app.add_light('radial', .25, .25)
+        assert result['warning'] and 'CropAngle' in result['warning']
+        await app.bridge.close()
+    run(check())
+
+
+def test_revert_preserves_manual_masks_after_match(backend, monkeypatch, tmp_path):
+    import json
+    from PIL import Image
+    async def check():
+        setup(backend, monkeypatch)
+        reference = tmp_path / 'ref.jpg'
+        Image.new('RGB', (256, 256), (120, 110, 100)).save(reference)
+        gains = json.loads((Path(__file__).parent / 'data' / 'gains-toy.json').read_text(encoding='utf-8'))
+        monkeypatch.setattr(app, 'load_gains', lambda pv: gains)
+        def quick_match(reference, evaluate, original, gains, keys, brightness, deadline, *args, **kwargs):
+            settings = {'Exposure2012': .5}
+            fp = evaluate(settings)
+            kwargs['on_best'](settings, fp)
+            return settings, {'changed': {}, 'stop_reason': 'test'}
+        monkeypatch.setattr(app, 'match', quick_match)
+        backend.settings['MaskGroupBasedCorrections'] = [{'CorrectionID': 'original'}]
+        assert (await app.match_style(str(reference), time_budget_s=10))['stop_reason'] == 'test' 
+        backend.settings['MaskGroupBasedCorrections'].append({'CorrectionID': 'manual'})
+        result = await app.revert_last()
+        assert result['restored'] == '100%'
+        assert backend.settings['MaskGroupBasedCorrections'] == [
+            {'CorrectionID': 'original'}, {'CorrectionID': 'manual'}]
+        assert not any(cmd == 'masks_write' for cmd, _ in backend.commands)
+        await app.bridge.close()
+    run(check())
+
+
+def test_stable_readback_timeout(monkeypatch):
+    class SlowBridge:
+        async def call(self, command, **kwargs):
+            assert 0 <= kwargs['timeout'] <= 8
+            raise BridgeError('LR_BLOCKED')
+    async def check():
+        monkeypatch.setattr(app, 'bridge', SlowBridge())
+        with pytest.raises(BridgeError) as exc:
+            await app.stable_settings('photo-1')
+        assert exc.value.code == 'READBACK_TIMEOUT'
+    run(check())
+
+
+@pytest.mark.parametrize('orientation', ['AB', 'BA', 'CD', 'DC', 'CB', 'BC', 'AD', 'DA'])
+@pytest.mark.parametrize('crop', [False, True])
+def test_sensor_display_round_trip(orientation, crop):
+    settings = {'orientation': orientation}
+    if crop:
+        settings.update(CropLeft=.1, CropTop=.2, CropRight=.9, CropBottom=.7)
+    def displayed(point):
+        x = (point[0] - settings.get('CropLeft', 0)) / (settings.get('CropRight', 1) - settings.get('CropLeft', 0))
+        y = (point[1] - settings.get('CropTop', 0)) / (settings.get('CropBottom', 1) - settings.get('CropTop', 0))
+        return {'AB': (x, y), 'BA': (1-x, y), 'CD': (1-x, 1-y), 'DC': (x, 1-y),
+                'CB': (y, x), 'BC': (1-y, x), 'AD': (1-y, 1-x), 'DA': (y, 1-x)}[orientation]
+    for point in ((.25, .75), (.75, .25), (.31, .42)):
+        assert displayed(app.sensor_point(*point, settings)) == pytest.approx(point)
+    if not crop and orientation in ('BC', 'DA'):
+        point = (.75, .25) if orientation == 'BC' else (.25, .75)
+        assert app.sensor_point(*point, settings) == pytest.approx((.25, .25))
+
+
+def test_mask_change_confirmation_warns_of_removal(backend, monkeypatch):
+    async def check():
+        setup(backend, monkeypatch)
+        assert 'mask_id' in await app.mask_create('subject')
+        backend.settings['MaskGroupBasedCorrections'].append({'CorrectionID': 'user-new'})
+        response = await app.revert_last()
+        assert response['error']['code'] == 'NEEDS_CONFIRM'
+        assert 'removed' in response['error']['message'] and 'Masks' in response['error']['message']
+        assert not any(cmd == 'masks_write' for cmd, _ in backend.commands)
+        await app.bridge.close()
+    run(check())
+
+
+def test_snapshot_retry_on_next_mask_write(backend, monkeypatch):
+    async def check():
+        setup(backend, monkeypatch)
+        backend.snapshot_fails = True
+        assert (await app.mask_create('subject'))['error']['code'] == 'SNAPSHOT_FAILED'
+        backend.snapshot_fails = False
+        assert 'mask_id' in await app.mask_create('subject')
+        assert len([c for c, _ in backend.commands if c == 'snapshot_create']) == 2
+        await app.bridge.close()
+    run(check())
+
+
+def test_selected_photo_session_owns_its_masks(backend, monkeypatch):
+    async def check():
+        setup(backend, monkeypatch)
+        first = (await app.mask_create('subject'))['mask_id']
+        backend.photo_id = 'photo-2'
+        assert 'mask_id' in await app.mask_create('sky')
+        backend.photo_id = 'photo-1'
+        assert 'error' not in await app.mask_set(first, {'Exposure': .123})
+        assert (await app.mask_delete(first))['deleted'] == first
+        await app.bridge.close()
+    run(check())
+
+
+@pytest.mark.parametrize('orientation', ['AB', 'BC', 'CD', 'DA'])
+@pytest.mark.parametrize('angle', [0, 37])
+def test_gradient_geometry_transforms(backend, monkeypatch, orientation, angle):
+    async def check():
+        setup(backend, monkeypatch)
+        backend.settings.update(orientation=orientation, CropLeft=.1, CropTop=.2, CropRight=.9, CropBottom=.7)
+        result = await app.add_light('linear', .4, .5, size=.4, angle=angle, feather=0)
+        assert 'mask_id' in result, result
+        component = backend.settings['MaskGroupBasedCorrections'][-1]['CorrectionMasks'][0]
+        dx, dy = .002 * math.cos(math.radians(angle)), .002 * math.sin(math.radians(angle))
+        full = app.sensor_point(.4-dx, .5-dy, backend.settings)
+        zero = app.sensor_point(.4+dx, .5+dy, backend.settings)
+        assert (component['FullX'], component['FullY']) == pytest.approx(full)
+        assert (component['ZeroX'], component['ZeroY']) == pytest.approx(zero)
+        assert full != zero
+        result = await app.add_light('radial', .4, .5, size=.4, angle=37)
+        assert 'mask_id' in result, result
+        component = backend.settings['MaskGroupBasedCorrections'][-1]['CorrectionMasks'][0]
+        widths = sorted([component['Right'] - component['Left'], component['Bottom'] - component['Top']])
+        assert widths == pytest.approx([.4 * .5, .4 * .8])
+        assert component['Angle'] == 0
+        await app.bridge.close()
+    run(check())
+
+
+def test_failed_delete_keeps_ownership(backend, monkeypatch):
+    async def check():
+        setup(backend, monkeypatch)
+        ident = (await app.mask_create('subject'))['mask_id']
+        backend.mask_delete_fails = True
+        assert (await app.mask_delete(ident))['error']['code'] == 'MASK_DELETE_FAILED'
+        assert ident in session.latest(backend.catalog_path, backend.photo_id)[1]['tool_masks']
+        assert any(mask['CorrectionID'] == ident for mask in backend.settings['MaskGroupBasedCorrections'])
+        await app.bridge.close()
+    run(check())
+
+
+def test_default_radial_is_axis_aligned_box(backend, monkeypatch):
+    async def check():
+        setup(backend, monkeypatch)
+        backend.settings.update(orientation='AB')
+        assert 'mask_id' in await app.add_light('radial', .25, .25, size=.2)
+        component = backend.settings['MaskGroupBasedCorrections'][-1]['CorrectionMasks'][0]
+        assert component['Angle'] == 0
+        box = [component[k] for k in ('Left', 'Right', 'Top', 'Bottom')]
+        assert box == pytest.approx([.15, .35, .15, .35])
+        entry = backend.settings['MaskGroupBasedCorrections'][-1]
+        assert 'LocalTemperature' not in entry and 'LocalTint' not in entry and 'LocalExposure2012' not in entry
+        await app.bridge.close()
+    run(check())
+
+
+def test_rejected_mask_set_does_not_mark_masks_touched(backend, monkeypatch):
+    async def check():
+        setup(backend, monkeypatch)
+        result = await app.mask_set('missing-mask', {'Exposure': .5})
+        assert result['error']['code'] == 'MASK_NOT_FOUND'
+        found = session.latest(backend.catalog_path, backend.photo_id)
+        assert not found or not found[1].get('masks_touched')
+        await app.bridge.close()
+    run(check())
+
+
+def test_mask_set_waits_for_lr_commit_before_light(backend, monkeypatch):
+    # Real LrC 13: controller edits land in develop settings ~2-3 s late and overwrite masks written meanwhile
+    async def check():
+        setup(backend, monkeypatch)
+        backend.commit_lag_s = .5
+        ident = (await app.mask_create('subject'))['mask_id']
+        assert 'error' not in await app.mask_set(ident, {'Exposure': 1})
+        assert 'mask_id' in await app.add_light('radial', .25, .25, exposure=1)
+        await asyncio.sleep(.6)
+        masks = (await app.bridge.call('get_settings', photo_id=backend.photo_id))['MaskGroupBasedCorrections']
+        assert len(masks) == 2 and masks[0]['params'] == {'local_Exposure': 1}
+        assert (await app.revert_last())['masks_restored'] == '100%'
+        await app.bridge.close()
+    run(check())

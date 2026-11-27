@@ -35,7 +35,7 @@ def create(catalog_path, photo, settings):
     started = time.time()
     data = {'catalog_path': catalog_path, 'photo_id': photo['photo_id'],
             'file_name': photo['file_name'], 'started_at': started, 'start_settings': copy.deepcopy(settings),
-            'snapshot_id': None, 'written_keys': [], 'last_written_settings': copy.deepcopy(settings),
+            'snapshot_id': None, 'written_keys': [], 'tool_masks': [], 'last_written_settings': copy.deepcopy(settings),
             'status': 'open', 'report': None}
     catalog_hash = hashlib.sha1(catalog_path.encode('utf-8')).hexdigest()[:8]
     # UUID is encoded to keep catalog-provided identifiers within the session directory.

@@ -455,3 +455,192 @@ def test_non_raw_wb_write_sets_custom_white_balance(tmp_path):
         assert(result.ok and #result.result.failed == 0, 'WB write failed')
         assert(current.WhiteBalance == 'Custom' and current.IncrementalTemperature == 10)
     """)
+
+
+def test_masks_write_preserves_and_rolls_back(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local json = require 'Json'
+        local current = {MaskGroupBasedCorrections = {{nested = {a = 1}}}}
+        local original = json.encode(current.MaskGroupBasedCorrections[1])
+        local fail = false
+        local photo = {
+            getRawMetadata = function(_, key) if key == 'uuid' then return 'a' end end,
+            getDevelopSettings = function() return current end,
+            applyDevelopSettings = function(_, values)
+                assert(getmetatable(values.MaskGroupBasedCorrections) == nil)
+                if fail then
+                    fail = false
+                    current.MaskGroupBasedCorrections = {{CorrectionID = 'corrupt'}}
+                else current.MaskGroupBasedCorrections = values.MaskGroupBasedCorrections end
+            end,
+        }
+        catalog.getTargetPhoto = function() return photo end
+        catalog.findPhotoByUuid = function(_, id) if id == 'a' then return photo end end
+        catalog.withWriteAccessDo = function(_, _, fn) fn(); return 'executed' end
+        local bridge = require 'Bridge'
+        local function request(args)
+            return bridge.dispatch({id = 1, token = 'test-uuidtest-uuid', cmd = 'masks_write', args = args})
+        end
+        local ok = request({photo_id = 'a', append = json.decode('{"CorrectionID":"new"}')})
+        assert(ok.ok and #current.MaskGroupBasedCorrections == 2, ok.error and (ok.error.code .. ':' .. tostring(ok.error.message)) or 'count')
+        assert(json.encode(current.MaskGroupBasedCorrections[1]) == original)
+        fail = true
+        local result = request({photo_id = 'a', append = {CorrectionID = 'bad'}})
+        assert(not result.ok and result.error.code == 'GRADIENT_WRITE_FAILED')
+        assert(#current.MaskGroupBasedCorrections == 2 and current.MaskGroupBasedCorrections[2].CorrectionID == 'new')
+    """)
+
+
+def test_ai_mask_controller_commands(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local masks, values, calls, masking = {}, {}, 0, false
+        modules.LrApplicationView = {getCurrentModuleName = function() return 'develop' end}
+        modules.LrDevelopController = {
+            getAllMasks = function() return masks end,
+            createNewMask = function(kind, subtype)
+                assert(masking and kind == 'aiSelection' and subtype == 'subject')
+                masks[1] = {ID = 'new', Name = 'Mask 1', Tools = {{Subtype = subtype}}}
+            end,
+            selectTool = function(tool) assert(tool == 'masking'); masking = true end,
+            selectMask = function(id) assert(masking and id == 'new'); calls = calls + 1 end,
+            setValue = function(key, value) values[key] = value end,
+            getValue = function(key) return values[key] end,
+            deleteMask = function(id) assert(id == 'new'); masks = {} end,
+        }
+        local photo = {getRawMetadata = function(_, key) if key == 'uuid' then return 'a' end end}
+        catalog.getTargetPhoto = function() return photo end
+        catalog.findPhotoByUuid = function(_, id) if id == 'a' then return photo end end
+        local bridge = require 'Bridge'
+        local function request(cmd, args)
+            args.photo_id = 'a'
+            return bridge.dispatch({id = 1, token = 'test-uuidtest-uuid', cmd = cmd, args = args})
+        end
+        assert(request('mask_create', {kind = 'people'}).error.code == 'UNSUPPORTED')
+        assert(request('mask_create', {kind = 'subject'}).result.mask_id == 'new')
+        assert(request('mask_list', {}).result.masks[1].kind == 'subject')
+        local before = calls
+        assert(request('mask_set', {mask_id = 'missing', params = {local_Exposure = 1}})
+            .error.code == 'MASK_NOT_FOUND' and calls == before)
+        assert(request('mask_delete', {mask_id = 'missing'}).error.code == 'MASK_NOT_FOUND' and calls == before)
+        local set = request('mask_set', {mask_id = 'new', params = {local_Exposure = 1}})
+        assert(set.ok and set.result.values.local_Exposure == 1)
+        assert(request('mask_set', {mask_id = 'new', params = {local_Exposure = 5}})
+            .error.code == 'INVALID_ARGUMENT')
+        assert(request('mask_delete', {mask_id = 'new'}).ok and #masks == 0)
+    """)
+
+
+def test_masks_write_accepts_lightroom_radial_flip(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local current = {MaskGroupBasedCorrections = {}}
+        local photo = {
+            getRawMetadata = function(_, key) if key == 'uuid' then return 'a' end end,
+            getDevelopSettings = function() return current end,
+            applyDevelopSettings = function(_, values)
+                current.MaskGroupBasedCorrections = values.MaskGroupBasedCorrections
+                current.MaskGroupBasedCorrections[1].CorrectionMasks[1].Flipped = true
+            end,
+        }
+        catalog.getTargetPhoto = function() return photo end
+        catalog.findPhotoByUuid = function(_, id) if id == 'a' then return photo end end
+        catalog.withWriteAccessDo = function(_, _, fn) fn(); return 'executed' end
+        local result = require('Bridge').dispatch({id = 1, token = 'test-uuidtest-uuid',
+            cmd = 'masks_write', args = {photo_id = 'a', append = {
+                CorrectionID = 'new', CorrectionMasks = {{What = 'Mask/CircularGradient', Flipped = false}}
+            }}})
+        assert(result.ok and current.MaskGroupBasedCorrections[1].CorrectionMasks[1].Flipped == true)
+    """)
+
+
+def test_rollback_failure_is_reported(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local current = {MaskGroupBasedCorrections = {{CorrectionID = 'old'}}}
+        local attempts = 0
+        local photo = {
+            getRawMetadata = function(_, key) if key == 'uuid' then return 'a' end end,
+            getDevelopSettings = function() return current end,
+            applyDevelopSettings = function()
+                attempts = attempts + 1
+                if attempts > 1 then error('rollback failed') end
+                current.MaskGroupBasedCorrections = {{CorrectionID = 'broken'}}
+            end,
+        }
+        catalog.getTargetPhoto = function() return photo end
+        catalog.findPhotoByUuid = function(_, id) if id == 'a' then return photo end end
+        catalog.withWriteAccessDo = function(_, _, fn) fn(); return 'executed' end
+        local result = require('Bridge').dispatch({id = 1, token = 'test-uuidtest-uuid',
+            cmd = 'masks_write', args = {photo_id = 'a', append = {CorrectionID = 'new'}}})
+        assert(not result.ok and result.error.code == 'GRADIENT_ROLLBACK_FAILED')
+    """)
+
+
+def test_mask_readback_tolerance_and_failed_delete(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        modules.LrApplicationView = {getCurrentModuleName = function() return 'develop' end}
+        local masks = {{ID = 'user'}}
+        local selected = false
+        modules.LrDevelopController = {
+            getAllMasks = function() return masks end,
+            selectTool = function(tool) assert(tool == 'masking') end,
+            selectMask = function(id) assert(id == 'user'); selected = true end,
+            setValue = function() assert(selected) end,
+            getValue = function() return 1.12 end,
+            deleteMask = function(id) assert(selected and id == 'user') end,
+        }
+        local photo = {getRawMetadata = function(_, key) if key == 'uuid' then return 'a' end end}
+        catalog.getTargetPhoto = function() return photo end
+        catalog.findPhotoByUuid = function(_, id) if id == 'a' then return photo end end
+        local bridge = require 'Bridge'
+        local function request(cmd, args)
+            args.photo_id = 'a'
+            return bridge.dispatch({id = 1, token = 'test-uuidtest-uuid', cmd = cmd, args = args})
+        end
+        assert(request('mask_set', {mask_id = 'user', params = {local_Exposure = 1.123}}).ok)
+        local result = request('mask_delete', {mask_id = 'user'})
+        assert(not result.ok and result.error.code == 'MASK_DELETE_FAILED')
+    """)
+
+
+def test_plugin_manifest_version():
+    lua = runtime()
+    info = lua.execute((PLUGIN / 'Info.lua').read_text(encoding='utf-8'))
+    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 0)
+
+
+def test_masks_write_tolerates_rounding_and_reports_mismatch(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local current = {MaskGroupBasedCorrections = {}}
+        local drop = false
+        local photo = {
+            getRawMetadata = function(_, key) if key == 'uuid' then return 'a' end end,
+            getDevelopSettings = function() return current end,
+            applyDevelopSettings = function(_, values)
+                current.MaskGroupBasedCorrections = values.MaskGroupBasedCorrections
+                local entry = current.MaskGroupBasedCorrections[#current.MaskGroupBasedCorrections]
+                if entry and entry.CorrectionMasks then
+                    entry.CorrectionMasks[1].Left = 0.150000  -- LR keeps ~6 significant digits
+                    if drop and entry.CorrectionID == 'a2' then entry.LocalTint = nil end
+                end
+            end,
+        }
+        catalog.getTargetPhoto = function() return photo end
+        catalog.findPhotoByUuid = function(_, id) if id == 'a' then return photo end end
+        catalog.withWriteAccessDo = function(_, _, fn) fn(); return 'executed' end
+        local function write(id)
+            return require('Bridge').dispatch({id = 1, token = 'test-uuidtest-uuid', cmd = 'masks_write',
+                args = {photo_id = 'a', append = {CorrectionID = id, LocalTint = 0.1,
+                    CorrectionMasks = {{What = 'Mask/CircularGradient', Left = 0.15000000000000002}}}}})
+        end
+        assert(write('a1').ok)
+        drop = true
+        local failed = write('a2')
+        assert(failed.error.code == 'GRADIENT_WRITE_FAILED')
+        assert(failed.error.message:find('LocalTint', 1, true), failed.error.message)
+        assert(#current.MaskGroupBasedCorrections == 1)
+    """)

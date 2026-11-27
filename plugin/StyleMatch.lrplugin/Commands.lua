@@ -92,7 +92,7 @@ local function write(catalog, photo, checkTarget, allowed, name, fn)
 end
 
 function commands.ping(_, allowed)
-    return { lr_version = app.versionTable(), plugin_version = '0.4.0',
+    return { lr_version = app.versionTable(), plugin_version = '0.5.0',
         has_mask_api = type(controller.getAllMasks) == 'function'
             and type(controller.createNewMask) == 'function',
         catalog_path = app.activeCatalog():getPath(), catalog_allowed = allowed(), keys = keyTable }
@@ -299,5 +299,7 @@ function commands.ensureDevelop(photo)
     fail('NEEDS_DEVELOP', 'Develop is not ready', 'B\225\186\165m D trong Lightroom.')
 end
 
-commands.helpers = { plain = plain, matches = matches, normalise = normalise, familyAllowed = familyAllowed }
+commands.helpers = { plain = plain, matches = matches, normalise = normalise, familyAllowed = familyAllowed,
+    findPhoto = findPhoto, write = write, fail = fail }
+require('Masks')(commands, commands.helpers)
 return commands

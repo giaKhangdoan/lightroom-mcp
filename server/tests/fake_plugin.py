@@ -1,5 +1,6 @@
 """Small TCP implementation of the phase 04 plugin protocol for tests."""
 import json
+import copy
 import math
 import select
 import socket
@@ -44,6 +45,12 @@ class FakePlugin:
         self.no_photo = self.multiple_photos = self.source_missing = False
         self.needs_develop = self.snapshot_not_found = False
         self.readback_offset = 0
+        self.no_detection = set()
+        self.gradient_write_fails = False
+        self.replace_mismatch = False
+        self.mask_delete_fails = False
+        self.commit_lag_s = 0  # real LR commits controller edits to develop settings ~2-3 s late
+        self.pending_commit = None
         self.disconnect_command = None
         self.rebind_on_disconnect = True
         self.dead_connections = 0
@@ -152,7 +159,9 @@ class FakePlugin:
                             reply = {'id': msg['id'], 'ok': True, 'result': result}
                         except FakeError as exc:
                             reply = {'id': msg['id'], 'ok': False,
-                                     'error': {'code': str(exc), 'message': str(exc)}}
+                                     'error': {'code': str(exc), 'message': str(exc),
+                                               'hint': 'B?m OK trong Lightroom n?u c? h?p tho?i.'
+                                               if str(exc) == 'NO_DETECTION' else ''}}
                         if len(self.connections) > 1:
                             ready, _, _ = select.select([self.connections[1]], [], [], 0)
                             if ready and not self.connections[1].recv(1, socket.MSG_PEEK):
@@ -215,6 +224,10 @@ class FakePlugin:
             raise FakeError('UNAUTHORIZED')
         cmd, args = msg['cmd'], msg.get('args', {})
         self.commands.append((cmd, args))
+        if self.pending_commit and time.monotonic() >= self.pending_commit[0]:
+            _, photo_id, masks = self.pending_commit
+            self.photos[photo_id]['MaskGroupBasedCorrections'] = masks  # overwrites any write made meanwhile
+            self.pending_commit = None
         if cmd == self.disconnect_command:
             for conn in self.connections:
                 conn.shutdown(socket.SHUT_RDWR)
@@ -241,11 +254,67 @@ class FakePlugin:
                     'orientation': 'AB', 'source_missing': self.source_missing, 'has_smart_preview': None}
         if args.get('photo_id') not in ('photo-1', 'photo-2'):
             raise FakeError('PHOTO_NOT_FOUND')
-        if cmd in ('set_settings', 'render_preview', 'snapshot_create', 'snapshot_restore'):
+        if cmd in ('set_settings', 'render_preview', 'snapshot_create', 'snapshot_restore',
+                   'mask_create', 'mask_set', 'mask_list', 'mask_delete', 'masks_write'):
             if args['photo_id'] != self.photo_id and not (cmd == 'set_settings' and args.get('finalize')):
                 raise FakeError('TARGET_CHANGED')
         if cmd == 'get_settings':
-            return self.photos[args['photo_id']].copy()
+            return copy.deepcopy(self.photos[args['photo_id']])
+        if cmd in ('mask_create', 'mask_set', 'mask_list', 'mask_delete', 'masks_write'):
+            settings = self.photos[args['photo_id']]
+            masks = settings.setdefault('MaskGroupBasedCorrections', [])
+            if cmd != 'masks_write' and self.needs_develop:
+                raise FakeError('NEEDS_DEVELOP')
+            if cmd == 'mask_list':
+                return {'masks': [{'mask_id': m['CorrectionID'], 'kind': m.get('kind'),
+                                   'name': m.get('CorrectionName')} for m in masks]}
+            if cmd == 'mask_create':
+                if args['kind'] not in ('subject', 'sky', 'background'):
+                    raise FakeError('UNSUPPORTED')
+                if args['kind'] in self.no_detection:
+                    time.sleep(10)
+                    raise FakeError('NO_DETECTION')
+                ident = str(uuid.uuid4()).upper()
+                masks.append({'CorrectionID': ident, 'kind': args['kind'], 'params': {}})
+                return {'mask_id': ident}
+            if cmd == 'mask_set':
+                mask = next((m for m in masks if m['CorrectionID'] == args['mask_id']), None)
+                if mask is None:
+                    raise FakeError('MASK_NOT_FOUND')
+                params = mask.setdefault('params', {})
+                changed = any(params.get(k) != v for k, v in args['params'].items())
+                if self.commit_lag_s:
+                    pending = copy.deepcopy(masks)
+                    next(m for m in pending if m['CorrectionID'] == args['mask_id'])['params'].update(args['params'])
+                    self.pending_commit = (time.monotonic() + self.commit_lag_s, args['photo_id'], pending)
+                    return {'values': dict(params, **args['params']), 'changed': changed}
+                params.update(args['params'])
+                return {'values': copy.deepcopy(params), 'changed': changed}
+            if cmd == 'mask_delete':
+                if not any(m['CorrectionID'] == args['mask_id'] for m in masks):
+                    raise FakeError('MASK_NOT_FOUND')
+                if self.mask_delete_fails:
+                    raise FakeError('MASK_DELETE_FAILED')
+                masks[:] = [m for m in masks if m['CorrectionID'] != args['mask_id']]
+                return {'deleted': args['mask_id']}
+            if self.gradient_write_fails:
+                old = copy.deepcopy(masks)
+                masks.append({'CorrectionID': 'corrupt'})
+                settings['MaskGroupBasedCorrections'] = old
+                raise FakeError('GRADIENT_WRITE_FAILED')
+            if 'append' in args:
+                entry = copy.deepcopy(args['append'])
+                # Real LR drops zero-valued Local* keys, so the plugin's subset readback check fails on them.
+                if any(key.startswith('Local') and value == 0 for key, value in entry.items()):
+                    raise FakeError('GRADIENT_WRITE_FAILED')
+                for component in entry.get('CorrectionMasks', []):
+                    if component.get('What') == 'Mask/CircularGradient':
+                        component['Flipped'] = True
+                masks.append(entry)
+            elif not self.replace_mismatch:
+                settings['MaskGroupBasedCorrections'] = copy.deepcopy(args['replace'])
+            return {'ok': True}
+
         if cmd == 'set_settings':
             settings = self.photos[args['photo_id']]
             applied, failed, clamped = [], [], []
@@ -313,7 +382,7 @@ class FakePlugin:
         if cmd == 'snapshot_create':
             if self.snapshot_fails:
                 raise FakeError('SNAPSHOT_FAILED')
-            self.snapshot = self.settings.copy()
+            self.snapshot = copy.deepcopy(self.settings)
             return {'snapshot_id': 'snapshot-1'}
         if cmd == 'snapshot_restore':
             if self.needs_develop:
@@ -321,7 +390,7 @@ class FakePlugin:
             if self.snapshot_not_found or args.get('snapshot_id') != 'snapshot-1' or not hasattr(self, 'snapshot'):
                 raise FakeError('SNAPSHOT_NOT_FOUND')
             self.settings.clear()
-            self.settings.update(self.snapshot)
+            self.settings.update(copy.deepcopy(self.snapshot))
             return {'readback': self.settings.copy()}
         raise FakeError('UNKNOWN_COMMAND')
 

@@ -294,3 +294,12 @@ Plugin xử lý lệnh theo hàng đợi FIFO và không ngắt được một e
 - Luồng phiên đạt 3/3 trên `04_crop`, kể cả sau restart LR; revert 100%.
 - **Việc cho phase 10:** Step 0b chạy SAU 3 lần đánh giá WB và đặt lại `best`. Nếu các key crs: của ảnh mẫu (21 key tone/curve/HSL từ `03_trong_nha`) làm mất bin trung tính L45–L75, phiên dừng `no_comparable_bins`, giữ tone đã chép và bỏ kết quả WB (tint 19,6 → 20,4). Cần xét: chạy Step 0b trước WB, hoặc giữ best WB khi sau 0b không còn bin để so.
 - LrSocket từng ngừng nghe dù LR vẫn chạy (startup-error lúc 14:49 "No available Style Match port pair"); Disable/Enable plugin là khắc phục được. Chưa rõ nguyên nhân.
+
+## Phase 08 – smoke trên LR thật (2026-11-27)
+
+- Đạt cả 4 bài `-m lr`: 3 AI mask + radial + revert; sky trong nhà → NO_DETECTION; tâm radial 25% đúng trên ảnh ngang/crop/dọc; match → mask → light → restart → revert 100% 3/3 (`04_crop`, mẫu `03_trong_nha`).
+- LR từ chối entry gradient có key `Local*` = 0 và chỉ lưu ~6 chữ số → server bỏ key 0, plugin so readback với sai số 1e-4.
+- **LrDevelopController ghi trễ:** sau `setValue`, `getDevelopSettings` mới thấy giá trị sau 2–3 s, rồi LR ghi cả mảng mask, đè mọi `applyDevelopSettings` xen giữa (radial bị mất). Server giờ chờ settings đổi so với trước lệnh controller (tối đa 8 s) rồi mới ổn định. `mask_delete` chưa đo trễ trên LR thật.
+- Nhiều AI mask làm render chậm (14 mask → `compare` ~34 s). Phase 10/README: cảnh báo hoặc ghi chú.
+- Cặp ảnh mẫu/ảnh test hạn chế: 11 không so được với 01 hay 04 (`no_comparable_bins` ngay lượt đầu, không ghi gì). Phase 10 cần bộ cặp ảnh có vùng trung tính chung.
+- Plugin không tự lắng nghe sau khi mở lại LR ở vài lần (cần Disable/Enable) → README phase 09 ghi rõ.
