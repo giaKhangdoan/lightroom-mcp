@@ -1,4 +1,4 @@
-﻿# Phase 11 — kết quả spike Lightroom Classic 13.0.1
+# Phase 11 — kết quả spike Lightroom Classic 13.0.1
 
 ## Chuẩn bị
 
@@ -53,26 +53,26 @@ Mong `CATALOG_NOT_ALLOWED` và số ảnh không đổi. Chép output, `spike/ou
 
 | Cổng | Số đo / quan sát | GO/NO-GO | Phase rẽ nhánh |
 | --- | --- | --- | --- |
-| R1 | Chờ người dùng: bảng tám tham số bên dưới | Chờ | 14 |
-| R2 | Chờ: `first.ms`, reused lần hai / bản đổi tên, collection, source/selection, XMP, guard và số ảnh | Chờ | 15 |
-| R3 | Chờ: median/p95 chọn và khôi phục, đúng 10/10, kill/resume, click và cảm nhận | Chờ | 16 |
-| R4 | Chờ người dùng: bảng từng ảnh và mask bên dưới | Chờ | 16, 17 |
+| R1 | 2026-11-27, plugin 0.5.2 (logic R1 giống 0.5.3), ảnh `d14_1.jpg`, mask Subject; commit ~2.2–2.6 s mỗi lần; dọn sạch (`cleaned: true`, cleanup_diff rỗng); người dùng không bấm LR | 6/8 GO; ToningHue/Saturation NO-GO qua controller | 14 |
+| R2 | 2026-11-27, code 0.5.3 (ping còn ghi nhầm 0.5.2 ở Commands.lua, đã sửa): ảnh mẫu đã có sẵn từ lần chạy trước → `first` 9 ms reused, `second` 10 ms reused, bản đổi tên 11 ms reused; collection "Style Match – references" đúng 1 ảnh; selection/source trước = sau; không có XMP sidecar; All Photographs 29. Chưa đo được ms của lần import thật đầu tiên; guard: catalog `E:\lr-test\GuardTest\GuardTest.lrcat` (ngoài allowlist, plugin 0.5.3) → `CATALOG_NOT_ALLOWED` trước mọi ghi, catalog vẫn 0 ảnh | **GO** | 15 |
+| R3 | 2026-11-27, Develop, nguồn Previous Import, ảnh `548FFF20…`: 10 lần chọn ảnh mẫu rồi khôi phục — chọn median 2.29 s (p95 2.45), khôi phục median 1.83 s (p95 2.31), tổng median 4.18 s (p95 4.62); khôi phục đúng 10/10 (module, nguồn, ảnh như trước). `--click`: người dùng bấm `d14_10.jpg` khi LR đang ở ảnh mẫu → tool vẫn khôi phục đúng ảnh ban đầu (`548FFF20…`, Develop, Previous Import), chọn 2.13 s + khôi phục 1.72 s. `--kill`: dừng sau khi chọn ảnh mẫu (2.31 s), LR ở lại ảnh mẫu; `--resume` (không restart LR) khôi phục đúng ảnh ban đầu, 1.59 s — trạng thái chờ khôi phục được giữ trong plugin giữa hai lần gọi | **GO** | 16 |
+| R4 | 2026-11-27: chất lượng — người dùng: subject bắt đúng, ôm người, lem nhẹ ở viền; sky bắt đúng vùng trời (14.jpg), lem nhẹ. An toàn — mọi lượt `cleaned: true`, `remaining_masks` rỗng, `settings_diff` rỗng, khôi phục đúng ảnh. Thời gian — mỗi vùng 20–26 s (tạo mask 4.5–10.6 s, đặt −4 0.55 s, chờ commit ~2.2 s, render tối ~1 s, reset 2.8 s, xoá 3.7 s, dọn 7.5 s); ảnh người dùng 33 s (subject + sky NO_DETECTION), 13.jpg 44 s, 14.jpg 46 s (gồm chọn/khôi phục). History: ảnh người dùng +6 bước, ảnh mẫu 6/11 | **GO chất lượng; NO-GO thời gian** (mục tiêu ảnh mẫu ≤ 15 s, ảnh người dùng ≤ 10 s) | 16, 17 |
 
 | R1 tham số | Range | Min/max/lẻ và bước | Key lưu / thang | Panel | GO/NO-GO |
 | --- | --- | --- | --- | --- | --- |
-| `local_Hue` | Chờ | Chờ | Chờ | Chờ | Chờ |
-| `local_ToningHue` | Chờ | Chờ | Chờ | Chờ | Chờ |
-| `local_ToningSaturation` | Chờ | Chờ | Chờ | Chờ | Chờ |
-| `local_Whites` | Chờ | Chờ | Chờ | Chờ | Chờ |
-| `local_Blacks` | Chờ | Chờ | Chờ | Chờ | Chờ |
-| `local_Texture` | Chờ | Chờ | Chờ | Chờ | Chờ |
-| `local_Amount` | Chờ | Chờ | Chờ | Chờ | Chờ |
-| `local_RefineSaturation` | Chờ | Chờ | Chờ | Chờ | Chờ |
+| `local_Hue` | −180…180 | min/max/12.5/12.24/12.26 đọc lại đúng (12.5→12.49992); bước ~0.02 | `LocalHue` = giá trị/180 | Không quan sát được (đã khôi phục) | **GO** |
+| `local_ToningHue` | getRange −100…100 nhưng getValue không đọc được | — | `LocalToningHue` có trong settings | — | **NO-GO** qua controller (chỉ ghi được qua masks_write nếu cần) |
+| `local_ToningSaturation` | như trên | — | `LocalToningSaturation` có trong settings | — | **NO-GO** qua controller |
+| `local_Whites` | −100…100 | min/max/lẻ đúng; bước ~0.02 | `LocalWhites2012` = giá trị/100 | Không quan sát được | **GO** |
+| `local_Blacks` | −100…100 | min/max/lẻ đúng; bước ~0.02 | `LocalBlacks2012` = giá trị/100 | Không quan sát được | **GO** |
+| `local_Texture` | −100…100 | min/max/lẻ đúng; bước ~0.02 | `LocalTexture` = giá trị/100 | Không quan sát được | **GO** |
+| `local_Amount` | 0…200 | min/max/lẻ đúng; bước ~0.02 | `CorrectionAmount` = giá trị/100 | Không quan sát được | **GO** |
+| `local_RefineSaturation` | 0…100 | lưu số nguyên (12.5→13, 12.24/12.26→12); lần đọc 100 quá sớm (24 ms) | `LocalCurveRefineSaturation` 0…100 | Không quan sát được | GO nhưng không cần cho phối màu |
 
 | R4 ảnh | Subject/sky OK/kém | Thời gian từng bước / tổng / commit | Không trời / hộp thoại | Dọn mask / settings diff | History |
 | --- | --- | --- | --- | --- | --- |
-| `14.jpg` | Chờ | Chờ | Chờ | Chờ | Chờ |
-| `13.jpg` | Chờ | Chờ | Chờ | Chờ | Chờ |
+| `14.jpg` | subject OK (lem nhẹ), sky OK (lem nhẹ; area 0.148, ambiguous 0.106) | subject 23.9 s, sky 21.7 s, tổng 45.6 s; commit 2.2–2.3 s | có trời | dọn sạch, diff rỗng | 11 |
+| `13.jpg` | subject OK (lem nhẹ; area 0.015) | subject 25.6 s, sky 18.5 s (NO_DETECTION), tổng 44.1 s | không có trời → NO_DETECTION, không hộp thoại | dọn sạch, diff rỗng | 6 |
 | Phong cảnh không người | Chờ | Chờ | Chờ | Chờ | Chờ |
 | Trong nhà không trời | Chờ | Chờ | Chờ | Chờ | Chờ |
 | Ảnh người dùng | Chờ | Chờ | Chờ | Chờ | Chờ |
@@ -80,3 +80,5 @@ Mong `CATALOG_NOT_ALLOWED` và số ảnh không đổi. Chép output, `spike/ou
 Mục tiêu tổng: ảnh mẫu ≤ 15 giây, ảnh người dùng ≤ 10 giây. Nếu R2 hoặc R3 NO-GO, phase 15–16
 sử dụng nhánh ảnh mẫu không có vùng. Nếu R4 NO-GO, phase 16–17 dùng ô toàn ảnh cho cả hai ảnh;
 phase 16 chỉ tạo mask làm việc trên ảnh người dùng.
+
+**Kết luận R4 (supervisor):** bản đồ vùng đủ tốt (lem viền nhẹ chấp nhận được cho số đo thống kê). Thời gian vượt mục tiêu ~2–3 lần: phase 16 phải bỏ bước reset −4 (xoá mask là đủ), gộp dọn/kiểm tra một lần, chỉ tạo sky khi Codex yêu cầu (đã có trong plan); đo lại, nếu vẫn vượt thì ngân sách vòng 0 với ảnh mẫu mới cần người dùng duyệt lại (~60 s).

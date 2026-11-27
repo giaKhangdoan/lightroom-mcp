@@ -102,8 +102,8 @@
   {
     "id": "phase-11-ref-spike",
     "title": "Spike R1–R4 trên Lightroom Classic 13.0.1 thật",
-    "status": "active",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-27 LrC 13.0.1: R1 6/8 thông số local GO (Hue ±180, Whites/Blacks/Texture ±100, Amount 0–200, RefineSaturation), ToningHue/Saturation NO-GO; R2 reuse + collection + guard CATALOG_NOT_ALLOWED GO; R3 chọn/khôi phục 10/10, click và kill/resume GO (~4.2 s); R4 bản đồ vùng GO chất lượng, NO-GO thời gian (20–26 s/vùng) → tối ưu ở phase 16. Chi tiết plans/ref-style-ai-loop/spike.md.",
     "user_visible_behavior": "Trả lời bằng số đo bốn câu hỏi SDK mà các phase 14–17 dựa vào, trước khi viết code thật: thông số local nào của mask đọc/ghi được (R1), import ảnh mẫu + collection có an toàn không (R2), tạm đổi ảnh chọn rồi khôi phục có đúng và nhanh không (R3), bản đồ vùng bằng AI mask có đủ tốt và đủ nhanh không ",
     "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-11-ref-spike.md",
     "notes": "Covers stories: Nền cho US3 (thông số local), US4 (vùng của ảnh mẫu), US5 (mask của tool trên ảnh người dùng).",
