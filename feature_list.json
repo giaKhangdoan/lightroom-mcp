@@ -102,7 +102,7 @@
   {
     "id": "phase-11-ref-spike",
     "title": "Spike R1–R4 trên Lightroom Classic 13.0.1 thật",
-    "status": "not_started",
+    "status": "active",
     "evidence": "",
     "user_visible_behavior": "Trả lời bằng số đo bốn câu hỏi SDK mà các phase 14–17 dựa vào, trước khi viết code thật: thông số local nào của mask đọc/ghi được (R1), import ảnh mẫu + collection có an toàn không (R2), tạm đổi ảnh chọn rồi khôi phục có đúng và nhanh không (R3), bản đồ vùng bằng AI mask có đủ tốt và đủ nhanh không ",
     "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-11-ref-spike.md",
@@ -112,8 +112,8 @@
   {
     "id": "phase-12-style-measures",
     "title": "Số đo phối màu theo vùng, bảng màu, gam, alpha vùng",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-27: test_style xanh; measure 512 px median 195 ms (≤300); không thêm phụ thuộc; toàn bộ suite 328 passed.",
     "user_visible_behavior": "Đo được phối màu của mọi ảnh, **không cần vật xám**, theo vùng ảnh (subject / sky / background) × 3 vùng sáng (FR-01), kèm bảng màu 8 màu, gam của ảnh mẫu và danh sách màu của ảnh hiện tại nằm ngoài gam (FR-03). Thêm hàm tính alpha vùng từ hai render (dùng ở phase 17). Mọi thứ là hàm thuần numpy/sci",
     "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-12-style-measures.md",
     "notes": "Covers stories: US4, US3 (danh sách ngoài gam + % trùng da), US1 (nền).",
@@ -122,8 +122,8 @@
   {
     "id": "phase-13-target-image",
     "title": "Ảnh đích cùng cảnh (MKL theo ô, chỉ màu)",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-27: test_target xanh; build_target+chroma_delta_e median 584 ms (≤1000); cặp thật 13.jpg→IMG_9891 clipped 0.36% (ΔE>2), da +4° (guard).",
     "user_visible_behavior": "Tạo \"đáp án nháp để nhìn\" (FR-04): ảnh của người dùng mang phối màu của ảnh mẫu, chuyển theo từng ô (vùng × 3 vùng sáng), **chỉ a*b*, giữ L của ảnh**, có clamp và guard da để không kéo màu nội dung hay độ sáng của ảnh mẫu sang. Thêm thước đo ΔE2000 chỉ màu theo vùng giữa render hiện tại và ảnh đích ",
     "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-13-target-image.md",
     "notes": "Covers stories: US4 (ảnh đích trong `compare`), US3 (da không kỳ), US1.",

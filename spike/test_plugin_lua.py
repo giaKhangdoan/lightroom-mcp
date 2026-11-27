@@ -635,7 +635,197 @@ def test_mask_readback_tolerance_and_failed_delete(tmp_path):
 def test_plugin_manifest_version():
     lua = runtime()
     info = lua.execute((PLUGIN / 'Info.lua').read_text(encoding='utf-8'))
-    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 0)
+    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 3)
+
+
+def test_local_probe_restores_after_controller_error(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local value = 3
+        modules.LrApplicationView = {getCurrentModuleName = function() return 'develop' end}
+        modules.LrDevelopController = {
+            getAllMasks = function() return {{ID = 'm'}} end,
+            selectTool = function() end, selectMask = function() end,
+            getRange = function() return -100, 100 end,
+            getValue = function() return value end,
+            setValue = function(_, v) if v == 100 then error('controller failure') end; value = v end,
+        }
+        local photo = {getRawMetadata = function() return 'a' end,
+            getDevelopSettings = function() return {value = value} end}
+        catalog.getTargetPhoto = function() return photo end
+        catalog.findPhotoByUuid = function() return photo end
+        local reply = require('Bridge').dispatch({id = 1, token = 'test-uuidtest-uuid',
+            cmd = 'local_probe', args = {photo_id = 'a', mask_id = 'm', params = {'local_Hue'}}})
+        assert(reply.ok and reply.result.local_Hue.restored and value == 3)
+        assert(reply.result.local_Hue.error:find('controller failure'))
+    """)
+
+
+def test_reference_import_and_selection_restore(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local user = {getRawMetadata = function() return 'user' end}
+        local ref = {getRawMetadata = function() return 'ref' end}
+        local target, photos, source, added = user, {user}, 'original', 0
+        local group = {getName = function() return 'Style Match – references' end,
+            addPhotos = function(_, list) assert(list[1] == ref) end,
+            getPhotos = function() return {ref} end}
+        local groups = {}
+        modules.LrApplicationView = {getCurrentModuleName = function() return 'develop' end,
+            switchToModule = function() end}
+        catalog.getChildCollections = function() return groups end
+        catalog.findPhotoByPath = function() if added > 0 then return ref end end
+        catalog.addPhoto = function() added = added + 1; target, source = ref, 'import'; return ref end
+        catalog.createCollection = function() groups = {group}; return group end
+        catalog.withWriteAccessDo = function(_, _, fn) fn(); return 'executed' end
+        catalog.getTargetPhoto = function() return target end
+        catalog.getTargetPhotos = function() return photos end
+        catalog.getActiveSources = function() return {source} end
+        catalog.setActiveSources = function(_, list) source = list[1] end
+        catalog.setSelectedPhotos = function(_, photo, list) target, photos = photo, list end
+        catalog.findPhotoByUuid = function(_, uuid) if uuid == 'ref' then return ref end end
+        local bridge = require 'Bridge'
+        local function call(cmd, args)
+            return bridge.dispatch({id = 1, token = 'test-uuidtest-uuid', cmd = cmd, args = args or {}})
+        end
+        assert(not call('ref_import', {path = 'ref.jpg'}).ok)
+        added = 1
+        assert(call('ref_import', {path = string.rep('b', 40) .. '.jpg'}).error.code == 'REF_NOT_OWNED')
+        added = 0
+        local first = call('ref_import', {path = string.rep('a', 40) .. '.jpg'})
+        local second = call('ref_import', {path = string.rep('a', 40) .. '.jpg'})
+        assert(first.ok and not first.result.reused and second.result.reused and added == 1)
+        assert(first.result.selection_changed and first.result.selection_restored and target == user)
+        target = nil
+        assert(call('select_photo', {photo_id = 'ref'}).error.code == 'SELECTION_FAILED')
+        target = user
+        assert(call('select_photo', {photo_id = 'ref'}).result.selected and target == ref)
+        assert(call('selection_restore').result.restored and target == user and source == 'original')
+        catalog.setSelectedPhotos = function(_, photo, list)
+            if photo == user then target, photos = photo, list end
+        end
+        local failed = call('select_photo', {photo_id = 'ref'})
+        assert(failed.ok and not failed.result.selected and failed.result.restored)
+        assert(target == user and source == 'original')
+    """)
+
+
+def test_probe_subject_deletes_created_mask_on_probe_error(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local masks = {}
+        modules.LrApplicationView = {getCurrentModuleName = function() return 'develop' end}
+        modules.LrDevelopController = {
+            getAllMasks = function() return masks end,
+            selectTool = function() end, selectMask = function() end,
+            createNewMask = function() masks = {{ID = 'new'}} end,
+            deleteMask = function() masks = {} end,
+            getRange = function() return -100, 100 end,
+            getValue = function() return 2 end,
+            setValue = function() error('set failed') end,
+        }
+        local photo = {getRawMetadata = function() return 'a' end,
+            getDevelopSettings = function()
+                if #masks > 0 then return {MaskGroupBasedCorrections = {{CorrectionID = 'new'}}} end
+                return {}
+            end}
+        catalog.getTargetPhoto = function() return photo end
+        catalog.findPhotoByUuid = function() return photo end
+        local reply = require('Bridge').dispatch({id = 1, token = 'test-uuidtest-uuid', cmd = 'probe_subject',
+            args = {photo_id = 'a', params = {'local_Hue'}}})
+        assert(reply.ok and reply.result.cleaned and #masks == 0)
+        assert(not reply.result.values.local_Hue.restored)
+    """)
+
+
+def test_local_probe_reports_readbacks_and_restores_committed_value(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local value = 3
+        modules.LrApplicationView = {getCurrentModuleName = function() return 'develop' end}
+        modules.LrDevelopController = {
+            getAllMasks = function() return {{ID = 'm'}} end,
+            selectTool = function() end, selectMask = function() end,
+            getRange = function() return -100, 100 end,
+            getValue = function() return value end,
+            setValue = function(_, v) value = v end,
+        }
+        local photo = {getRawMetadata = function() return 'a' end,
+            getDevelopSettings = function()
+                return {MaskGroupBasedCorrections = {{CorrectionID = 'm', LocalHue = value / 100}}}
+            end}
+        catalog.getTargetPhoto = function() return photo end
+        catalog.findPhotoByUuid = function() return photo end
+        local reply = require('Bridge').dispatch({id = 1, token = 'test-uuidtest-uuid', cmd = 'local_probe',
+            args = {photo_id = 'a', mask_id = 'm', params = {'local_Hue'}}})
+        local measured = reply.result.local_Hue
+        assert(reply.ok and measured.restored and measured.commit_restored and value == 3)
+        assert(#measured.readbacks == 5 and measured.readbacks[1].actual == -100)
+        assert(measured.readbacks[2].corrections[1].LocalHue == 1)
+    """)
+
+
+def test_local_probe_does_not_write_to_new_target(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local writes = 0
+        local photo = {getRawMetadata = function() return 'a' end,
+            getDevelopSettings = function() return {} end}
+        local other = {getRawMetadata = function() return 'b' end}
+        local target = photo
+        modules.LrApplicationView = {getCurrentModuleName = function() return 'develop' end}
+        modules.LrDevelopController = {
+            getAllMasks = function() return {{ID = 'm'}} end,
+            selectTool = function() end, selectMask = function() end,
+            getRange = function() return -100, 100 end,
+            getValue = function() return 2 end,
+            setValue = function() writes = writes + 1; target = other end,
+        }
+        catalog.getTargetPhoto = function() return target end
+        catalog.findPhotoByUuid = function() return photo end
+        local reply = require('Bridge').dispatch({id = 1, token = 'test-uuidtest-uuid', cmd = 'local_probe',
+            args = {photo_id = 'a', mask_id = 'm', params = {'local_Hue'}}})
+        assert(reply.ok and not reply.result.local_Hue.restored and writes == 1)
+    """)
+
+
+def test_region_probe_cleans_mask_and_restores_after_failure(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local user = {getRawMetadata = function() return 'user' end}
+        local ref = {getRawMetadata = function() return 'ref' end,
+            getDevelopSettings = function() return {MaskGroupBasedCorrections = {}} end}
+        local target, source, masks = user, 'original', {}
+        local group = {getName = function() return 'Style Match – references' end,
+            getPhotos = function() return {ref} end}
+        modules.LrApplicationView = {getCurrentModuleName = function() return 'develop' end,
+            switchToModule = function() end}
+        catalog.getChildCollections = function() return {group} end
+        catalog.getTargetPhoto = function() return target end
+        catalog.getTargetPhotos = function() return {target} end
+        catalog.getActiveSources = function() return {source} end
+        catalog.setActiveSources = function(_, list) source = list[1] end
+        catalog.setSelectedPhotos = function(_, photo) target = photo end
+        local commands = {
+            ensureDevelop = function() end,
+            mask_list = function() return {masks = masks} end,
+            render_preview = function() return {path = 'test.jpg'} end,
+            mask_create = function() masks = {{mask_id = 'm'}}; return {mask_id = 'm'} end,
+            mask_set = function(args)
+                if args.params.local_Exposure == -4 then error('set failed') end
+                return {changed = false}
+            end,
+            mask_delete = function() masks = {} end,
+        }
+        local h = {findPhoto = function() return catalog, ref end,
+            plain = function(x) return x end, matches = function(a, b) return a == b end,
+            fail = function(code) error({code = code}) end}
+        require('Refs')(commands, h)
+        local result = commands.region_probe({photo_id = 'ref', reference = true,
+            kind = 'subject', out_dir = 'test'}, function() return true end)
+        assert(result.error and result.cleaned and result.restored)
+        assert(target == user and source == 'original' and #masks == 0)
+    """)
 
 
 def test_masks_write_tolerates_rounding_and_reports_mismatch(tmp_path):
@@ -669,4 +859,70 @@ def test_masks_write_tolerates_rounding_and_reports_mismatch(tmp_path):
         assert(failed.error.code == 'GRADIENT_WRITE_FAILED')
         assert(failed.error.message:find('LocalTint', 1, true), failed.error.message)
         assert(#current.MaskGroupBasedCorrections == 1)
+    """)
+
+
+def test_probe_cleanup_fallback_and_dispatch_cannot_bypass_selection(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local settings = {MaskGroupBasedCorrections = {{CorrectionID = 'old'}}}
+        local masks, target = {}, nil
+        local photo = {getRawMetadata = function() return 'a' end,
+            getDevelopSettings = function() return settings end,
+            applyDevelopSettings = function(_, value) settings = value end}
+        local other = {getRawMetadata = function() return 'other' end}
+        target = photo
+        modules.LrApplicationView = {getCurrentModuleName = function() return 'develop' end}
+        modules.LrDevelopController = {
+            getAllMasks = function() return masks end, selectTool = function() end,
+            selectMask = function() end,
+            createNewMask = function()
+                masks = {{ID = 'probe'}}
+                settings = {MaskGroupBasedCorrections = {{CorrectionID = 'probe'}}}
+            end,
+            getRange = function() return -1, 1 end, getValue = function() return 0 end,
+            setValue = function() target = other; error('selection changed') end,
+        }
+        catalog.getTargetPhoto = function() return target end
+        catalog.findPhotoByUuid = function(_, id) if id == 'a' then return photo end end
+        catalog.withWriteAccessDo = function(_, _, fn) fn(); return 'executed' end
+        local bridge = require 'Bridge'
+        local function call(cmd, args)
+            return bridge.dispatch({id = 1, token = 'test-uuidtest-uuid', cmd = cmd, args = args})
+        end
+        local reply = call('probe_subject', {photo_id = 'a', params = {'local_Hue'}})
+        assert(reply.ok and reply.result.cleaned and settings.MaskGroupBasedCorrections[1].CorrectionID == 'old',
+            tostring(reply.error and reply.error.code or reply.result and reply.result.cleanup_error))
+        local denied = call('masks_write', {photo_id = 'a', replace = {}, cleanup = true})
+        assert(not denied.ok and denied.error.code == 'TARGET_CHANGED')
+        assert(settings.MaskGroupBasedCorrections[1].CorrectionID == 'old')
+    """)
+
+
+def test_region_probe_falls_back_after_selection_changes(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local original = {{CorrectionID = 'old'}}
+        local settings = {MaskGroupBasedCorrections = original}
+        local target = true
+        local photo = {getDevelopSettings = function() return settings end}
+        local commands = {
+            mask_list = function() return {masks = {}} end,
+            render_preview = function() return {} end,
+            mask_create = function() return {mask_id = 'probe'} end,
+            mask_set = function() target = false; error('selection changed') end,
+            masks_write = function(args, _, cleanup)
+                assert(cleanup and args.photo_id == 'a')
+                settings.MaskGroupBasedCorrections = args.replace
+            end,
+        }
+        local h = {findPhoto = function(_, selected)
+                if selected and not target then error({code = 'TARGET_CHANGED'}) end
+                return catalog, photo
+            end,
+            plain = function(x) return x end, matches = function(a, b) return a == b end,
+            fail = function(code) error({code = code}) end}
+        require('Refs')(commands, h)
+        local result = commands.region_probe({photo_id = 'a', kind = 'subject'}, function() return true end)
+        assert(result.cleaned and result.mask_id == 'probe' and settings.MaskGroupBasedCorrections == original)
     """)

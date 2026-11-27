@@ -20,6 +20,7 @@ OUT = Path(__file__).resolve().parent / "out"
 TIMEOUT = 60
 RUN_ID = uuid.uuid4().hex
 EXPERIMENT = None
+CATALOG_PATH = None
 NO_STEPS = False
 WRITE_LOCK = threading.Lock()
 
@@ -27,7 +28,11 @@ WRITE_LOCK = threading.Lock()
 def record_step(step, value):
     if EXPERIMENT is None:
         return
-    entry = {"run_id": RUN_ID, "experiment": EXPERIMENT, "step": step, "value": value}
+    catalog = CATALOG_PATH
+    if step == 'ping':
+        catalog = value.get('response', {}).get('result', {}).get('catalog_path', catalog)
+    entry = {"run_id": RUN_ID, "experiment": EXPERIMENT, "step": step, "value": value,
+             "catalog_path": catalog}
     with WRITE_LOCK:
         with (OUT / "results.jsonl").open("a", encoding="utf-8") as output:
             output.write(json.dumps(entry, ensure_ascii=False) + "\n")
@@ -917,7 +922,7 @@ def experiment(bridge, name):
 
 
 def main():
-    global EXPERIMENT, NO_STEPS
+    global EXPERIMENT, NO_STEPS, CATALOG_PATH
     if sys.argv[1:] in (["--reconnect-child"], ["--verify-reconnect-child"]):
         config_path = Path(os.environ["APPDATA"]) / "lr-style-mcp" / "bridge.json"
         config = json.loads(config_path.read_text(encoding="utf-8"))
@@ -930,12 +935,24 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "experiment",
-        choices=["guard", "d10", "d9", "d2", "d8", "d7", "d5", "d3", "d6", "d1", "verify-plugin"],
+        choices=["guard", "d10", "d9", "d2", "d8", "d7", "d5", "d3", "d6", "d1", "verify-plugin",
+                 "r1", "r2", "r3", "r4"],
     )
     parser.add_argument("--no-steps", action="store_true", help="d9: skip step probing")
     parser.add_argument("--resume", nargs="?", const="latest", help="D3 snapshot ID or D6 latest IDs")
     parser.add_argument("--only", action="append", help="verify-plugin: chỉ chạy check có chứa chuỗi này")
+    parser.add_argument("--refs", help="thư mục JPEG mẫu cho R2–R4")
+    parser.add_argument("--guard", action="store_true", help="R2: thử catalog ngoài allowlist")
+    parser.add_argument("--kill", action="store_true", help="R3: để lại selection nhằm thử khôi phục")
+    parser.add_argument("--click", action="store_true", help="R3: bấm ảnh khác khi đang chọn ảnh mẫu")
     args = parser.parse_args()
+    if args.experiment in ('r2', 'r4') or (args.experiment == 'r3' and not args.resume):
+        if not args.refs:
+            parser.error('cần --refs cho phép thử này')
+    if args.guard and args.experiment != 'r2':
+        parser.error('--guard chỉ dùng với r2')
+    if (args.kill or args.click) and (args.experiment != 'r3' or args.kill and args.click or args.resume):
+        parser.error('--kill và --click chỉ dùng riêng lẻ với r3')
     OUT.mkdir(parents=True, exist_ok=True)
     if args.experiment == "verify-plugin":
         from verify_plugin import verify_plugin
@@ -944,14 +961,19 @@ def main():
     if args.only:
         parser.error("--only chỉ dùng với verify-plugin")
     EXPERIMENT = args.experiment
+    CATALOG_PATH = None
     NO_STEPS = args.no_steps
     config = json.loads(
         (Path(os.environ["APPDATA"]) / "lr-style-mcp" / "bridge.json").read_text(encoding="utf-8")
     )
     record = {"experiment": args.experiment}
     try:
-        with Bridge(config) as bridge:
-            if args.experiment == "d3" and args.resume:
+        with Bridge(config, timeout=600 if args.experiment in ('r1', 'r4') else TIMEOUT) as bridge:
+            if args.experiment in ('r1', 'r2', 'r3', 'r4'):
+                sys.modules.setdefault('run_spike', sys.modules[__name__])
+                import ref_spike
+                record = ref_spike.run(bridge, args, OUT)
+            elif args.experiment == "d3" and args.resume:
                 ask("Chọn lại ảnh D3 sau khi khởi động lại Lightroom")
                 records = [
                     json.loads(line)
@@ -1007,9 +1029,13 @@ def main():
                 record = experiment(bridge, args.experiment)
     except Exception as exc:
         record["error"] = str(exc)
+        if CATALOG_PATH is not None:
+            record['catalog_path'] = CATALOG_PATH
     print(json.dumps(record, ensure_ascii=False, indent=2))
     with (OUT / "results.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    if args.experiment in ('r1', 'r2', 'r3', 'r4') and record.get('error'):
+        return 1
 
 
 def test_handshake_retries_entire_connection(monkeypatch):

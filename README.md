@@ -109,10 +109,16 @@ Codex CLI 0.171.0 đã nhận và xem trực tiếp ảnh trả về trong thử
 | `READBACK_FAILED` | Giá trị mask đọc lại không khớp. | Kiểm tra mask trong LR trước khi thử lại. |
 | `READBACK_TIMEOUT` | Settings mask chưa ổn định kịp. | Chờ LR xử lý, kiểm tra rồi thử lại. |
 | `RECOVERY_WRITE_FAILED` | Không lưu được dữ liệu phục hồi phiên. | Kiểm tra quyền ghi và dung lượng ổ đĩa. |
+| `REF_NOT_OWNED` | ?nh ?? c? trong catalog nh?ng kh?ng thu?c collection ?nh m?u. | Ch?n b?n sao kh?c. |
+| `REF_IMPORT_FAILED` | Không import được ảnh mẫu hoặc tạo collection. | Kiểm tra đường dẫn ảnh và catalog. |
+| `REF_COLLECTION_MISSING` | Không tìm thấy collection ảnh mẫu. | Import ảnh mẫu trước khi chọn. |
+| `REFERENCE_MASKS_PRESENT` | Không dọn được mask trên ảnh mẫu. | Kiểm tra mask trong Lightroom trước khi thử lại. |
 | `REF_IS_DIRECTORY` | Đường dẫn mẫu là thư mục. | Chọn file ảnh mẫu. |
 | `REF_NOT_FOUND` | Không tìm thấy ảnh mẫu. | Kiểm tra đường dẫn tuyệt đối. |
 | `REF_NOT_IMAGE` | File mẫu không đọc được như ảnh. | Chọn file ảnh hợp lệ. |
 | `SET_FAILED` | Một hoặc nhiều setting không ghi được. | Xem chi tiết, kiểm tra LR và setting. |
+| `SELECTION_FAILED` | Không chọn được ảnh mẫu. | Kiểm tra selection và collection trong Lightroom. |
+| `SELECTION_PENDING` | Còn selection đã lưu chưa khôi phục. | Chạy khôi phục selection trước khi thử lại. |
 | `SNAPSHOT_FAILED` | Không tạo hoặc khôi phục được snapshot. | Kiểm tra catalog và Develop rồi thử lại. |
 | `SNAPSHOT_NOT_FOUND` | Không tìm thấy snapshot. | Chọn đúng ảnh và kiểm tra panel Snapshots. |
 | `SOURCE_MISSING` | Thiếu ảnh gốc hoặc preview dùng được. | Kết nối lại ảnh gốc hoặc tạo Smart Preview. |

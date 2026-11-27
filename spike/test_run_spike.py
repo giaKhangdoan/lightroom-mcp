@@ -2,6 +2,7 @@ import json
 import socket
 import threading
 import time
+import sys
 
 import pytest
 import numpy as np
@@ -221,3 +222,146 @@ def test_handshake_discards_late_ping_replies():
         response_listener.close()
         thread.join(timeout=3)
     assert not thread.is_alive() and not failures
+
+
+@pytest.mark.parametrize('name', ['r1', 'r2', 'r3', 'r4'])
+def test_reference_cli_with_fake_bridge(name, tmp_path, monkeypatch):
+    from PIL import Image
+    import ref_spike
+
+    refs = tmp_path / 'input'
+    refs.mkdir()
+    Image.new('RGB', (16, 16), (160, 160, 160)).save(refs / '14.jpg')
+    dark = tmp_path / 'dark.jpg'
+    Image.new('RGB', (16, 16), (80, 80, 80)).save(dark)
+    monkeypatch.setenv('APPDATA', str(tmp_path))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
+    config = tmp_path / 'lr-style-mcp' / 'bridge.json'
+    config.parent.mkdir()
+    config.write_text('{}', encoding='utf-8')
+    out = tmp_path / 'out'
+    monkeypatch.setattr(run_spike, 'OUT', out)
+    monkeypatch.setattr(ref_spike, 'ask', lambda _: 'không đếm')
+
+    class FakeBridge:
+        def __init__(self, config, timeout):
+            self.imported = set()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def call(self, command, **args):
+            if command == 'ping':
+                value = {'catalog_path': 'test.lrcat', 'catalog_allowed': True}
+            elif command == 'get_selected_photo':
+                value = {'photo_id': 'user', 'file_name': 'user.jpg'}
+            elif command == 'get_settings':
+                value = {}
+            elif command == 'probe_subject':
+                value = {'cleaned': True, 'values': {key: {'readbacks': [], 'original_corrections': []}
+                                                      for key in args['params']}}
+            elif command == 'selection_state':
+                value = {'photo_id': 'user', 'sources': ['original']}
+            elif command == 'ref_import':
+                path = args['path']
+                value = {'photo_id': 'ref', 'reused': path in self.imported, 'ms': 1}
+                self.imported.add(path)
+            elif command == 'select_photo':
+                value = {'selected': True, 'ms': 1}
+            elif command == 'selection_restore':
+                value = {'restored': True, 'ms': 2}
+            elif command == 'region_probe':
+                value = {'restored': True, 'cleaned': True, 'before': {}, 'after': {},
+                         'baseline': {'path': str(refs / '14.jpg')}, 'dark': {'path': str(dark)}}
+            else:
+                raise AssertionError(command)
+            return {'result': value}
+
+    monkeypatch.setattr(run_spike, 'Bridge', FakeBridge)
+    monkeypatch.setattr(sys, 'argv', ['run_spike.py', name, '--refs', str(refs)])
+    run_spike.main()
+    rows = [json.loads(line) for line in (out / 'results.jsonl').read_text(encoding='utf-8').splitlines()]
+    record = rows[-1]
+    assert record['experiment'] == name and record['catalog_path'] == 'test.lrcat'
+    assert 'error' not in record
+    if name == 'r2':
+        assert record['second']['reused'] and record['renamed']['reused']
+    if name == 'r3':
+        assert len(record['samples']) == 10 and all(row['restore']['restored'] for row in record['samples'])
+    if name == 'r4':
+        assert len(list((out / 'r4').glob('*.png'))) == 4
+
+
+def test_alpha_map_fills_black_pixels(tmp_path):
+    from PIL import Image
+    from ref_spike import alpha_map
+
+    base = np.full((20, 20, 3), 180, dtype=np.uint8)
+    base[0, 0] = 0
+    dark = base.copy()
+    dark[:] = 90
+    dark[0, 0] = 0
+    Image.fromarray(base).save(tmp_path / 'base.png')
+    Image.fromarray(dark).save(tmp_path / 'dark.png')
+    alpha, stats = alpha_map(tmp_path / 'base.png', tmp_path / 'dark.png')
+    assert stats['filled'] == pytest.approx(1 / 400)
+    assert alpha[0, 0] == alpha[0, 1]
+
+
+@pytest.mark.parametrize('mode', ['guard', 'click', 'kill', 'resume'])
+def test_reference_special_modes(mode, tmp_path, monkeypatch):
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
+    from argparse import Namespace
+    from PIL import Image
+    import ref_spike
+
+    refs = tmp_path / 'input'
+    refs.mkdir()
+    Image.new('RGB', (8, 8)).save(refs / '14.jpg')
+    monkeypatch.setattr(ref_spike, 'ask', lambda _: 'ghi nhận')
+    seen = []
+
+    class FakeBridge:
+        def call(self, command, **args):
+            seen.append(command)
+            if command == 'ping':
+                value = {'catalog_path': 'test.lrcat'}
+            elif command == 'ref_import' and mode == 'guard':
+                return {'error': {'code': 'CATALOG_NOT_ALLOWED'}}
+            elif command == 'ref_import':
+                value = {'photo_id': 'ref'}
+            elif command == 'selection_state':
+                value = {'photo_id': 'user'}
+            elif command == 'select_photo':
+                value = {'selected': True, 'ms': 1}
+            elif command == 'selection_restore':
+                value = {'restored': True, 'ms': 1}
+            else:
+                raise AssertionError(command)
+            return {'result': value}
+
+    args = Namespace(experiment='r2' if mode == 'guard' else 'r3', refs=str(refs),
+                     guard=mode == 'guard', click=mode == 'click', kill=mode == 'kill',
+                     resume=mode == 'resume')
+    record = ref_spike.run(FakeBridge(), args, tmp_path / 'out')
+    if mode == 'guard':
+        assert record['reply']['error']['code'] == 'CATALOG_NOT_ALLOWED'
+    if mode == 'kill':
+        assert 'select_photo' in seen and 'selection_restore' not in seen
+    if mode in ('click', 'resume'):
+        assert 'selection_restore' in seen
+
+
+def test_reference_copy_uses_localappdata(tmp_path, monkeypatch):
+    import hashlib
+    from ref_spike import copy_reference
+
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
+    source = tmp_path / 'source.jpg'
+    source.write_bytes(b'example')
+    result = copy_reference(source, tmp_path / 'out')
+    assert result == tmp_path / 'lr-style-mcp' / 'refs' / (hashlib.sha1(b'example').hexdigest() + '.jpg')
+    assert result.read_bytes() == b'example'

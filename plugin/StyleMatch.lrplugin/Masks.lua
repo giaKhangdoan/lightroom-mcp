@@ -107,6 +107,133 @@ return function(commands, h)
         -- changed tells the server whether to wait for LR's delayed commit into develop settings
         return {values = values, changed = changed}
     end
+    function commands.local_probe(args, allowed)
+        local names = {local_Hue = true, local_ToningHue = true, local_ToningSaturation = true,
+            local_Whites = true, local_Blacks = true, local_Texture = true, local_Amount = true,
+            local_RefineSaturation = true}
+        if type(args.params) ~= 'table' or #args.params == 0 then h.fail('INVALID_ARGUMENT') end
+        for _, name in ipairs(args.params) do
+            if not names[name] then h.fail('INVALID_ARGUMENT') end
+        end
+        local _, photo = selected(args, allowed)
+        available('getAllMasks', 'selectTool', 'selectMask', 'getValue', 'setValue')
+        if not hasMask(args.mask_id) then h.fail('MASK_NOT_FOUND') end
+        controller.selectTool('masking')
+        controller.selectMask(args.mask_id)
+        local output = {}
+        for _, name in ipairs(args.params) do
+            local rangeOk, low, high = pcall(function()
+                if type(controller.getRange) == 'function' then return controller.getRange(name) end
+            end)
+            local readOk, original = pcall(controller.getValue, name)
+            local bounds = rangeOk and type(low) == 'number' and type(high) == 'number' and {low, high}
+                or json.null
+            local item = {range = bounds, readbacks = json.array(), restored = false,
+                original_corrections = h.plain(photo:getDevelopSettings().MaskGroupBasedCorrections or {})}
+            output[name] = item
+            if readOk and type(original) == 'number' and type(low) == 'number' and type(high) == 'number' then
+                local ok, problem = tasks.pcall(function()
+                    for _, value in ipairs({low, high, math.max(low, math.min(high, 12.5)),
+                        math.max(low, math.min(high, 12.24)), math.max(low, math.min(high, 12.26))}) do
+                        selected(args, allowed)
+                        if not hasMask(args.mask_id) then h.fail('MASK_NOT_FOUND') end
+                        controller.selectTool('masking')
+                        controller.selectMask(args.mask_id)
+                        local before = h.plain(photo:getDevelopSettings())
+                        local start = date.currentTime()
+                        controller.setValue(name, value)
+                        local actual, last, settings = controller.getValue(name), nil, before
+                        if actual ~= original then
+                            repeat
+                                tasks.sleep(0.1)
+                                settings = h.plain(photo:getDevelopSettings())
+                                if last and h.matches(settings, last, 0) and not h.matches(settings, before, 0) then
+                                    break
+                                end
+                                last = settings
+                            until date.currentTime() - start >= 8
+                        end
+                        item.readbacks[#item.readbacks + 1] = {requested = value, actual = actual,
+                            corrections = settings.MaskGroupBasedCorrections, ms = (date.currentTime() - start) * 1000}
+                    end
+                end)
+                local restored = tasks.pcall(function()
+                    selected(args, allowed)
+                    if not hasMask(args.mask_id) then h.fail('MASK_NOT_FOUND') end
+                    controller.selectTool('masking')
+                    controller.selectMask(args.mask_id)
+                    controller.setValue(name, original)
+                end)
+                local verify, actual = false, nil
+                if restored then verify, actual = pcall(controller.getValue, name) end
+                item.restored = restored and verify and actual == original
+                -- Controller commits can arrive after the immediate readback.
+                if item.restored then
+                    tasks.sleep(3)
+                    local start = date.currentTime()
+                    repeat
+                        local current = photo:getDevelopSettings().MaskGroupBasedCorrections or {}
+                        item.commit_restored = h.matches(current, item.original_corrections, 0)
+                        if item.commit_restored then break end
+                        tasks.sleep(0.1)
+                    until date.currentTime() - start >= 8
+                end
+                if not ok then item.error = tostring(problem) end
+                if not item.restored or not item.commit_restored then break end
+            else
+                item.error = 'range or original value unavailable'
+            end
+        end
+        return output
+    end
+    function commands.probe_subject(args, allowed)
+        local _, photo = selected(args, allowed)
+        local original = commands.mask_list(args, allowed).masks
+        local corrections = h.plain(photo:getDevelopSettings().MaskGroupBasedCorrections or {})
+        local existing, output = {}, {cleaned = false}
+        for _, mask in ipairs(original) do existing[mask.mask_id] = true end
+        local ok, err = tasks.pcall(function()
+            local created = commands.mask_create({photo_id = args.photo_id, kind = 'subject'}, allowed)
+            output.mask_id = created.mask_id
+            local start, previous, committed = date.currentTime(), nil, false
+            repeat
+                local settings = h.plain(photo:getDevelopSettings())
+                local present = false
+                for _, entry in ipairs(settings.MaskGroupBasedCorrections or {}) do
+                    if entry.CorrectionID == created.mask_id then present = true end
+                end
+                committed = present and previous and h.matches(settings, previous, 0)
+                if committed then break end
+                previous = settings
+                tasks.sleep(0.1)
+            until date.currentTime() - start >= 8
+            if not committed then h.fail('READBACK_TIMEOUT') end
+            output.values = commands.local_probe({photo_id = args.photo_id, mask_id = created.mask_id,
+                params = args.params}, allowed)
+        end)
+        local cleanOk, cleanErr = tasks.pcall(function()
+            for _, mask in ipairs(commands.mask_list(args, allowed).masks) do
+                if not existing[mask.mask_id] then
+                    commands.mask_delete({photo_id = args.photo_id, mask_id = mask.mask_id}, allowed)
+                    tasks.sleep(3)
+                    for _, entry in ipairs(photo:getDevelopSettings().MaskGroupBasedCorrections or {}) do
+                        if entry.CorrectionID == mask.mask_id then h.fail('MASK_DELETE_FAILED') end
+                    end
+                end
+            end
+        end)
+        if not cleanOk then
+            tasks.sleep(3)
+            cleanOk, cleanErr = tasks.pcall(commands.masks_write,
+                {photo_id = args.photo_id, replace = corrections}, allowed, true)
+        end
+        output.cleaned = cleanOk
+        if not ok then output.error = tostring(type(err) == 'table' and err.code or err) end
+        if not cleanOk then
+            output.cleanup_error = tostring(type(cleanErr) == 'table' and cleanErr.code or cleanErr)
+        end
+        return output
+    end
     function commands.mask_delete(args, allowed)
         selected(args, allowed)
         available('getAllMasks', 'selectTool', 'selectMask', 'deleteMask')
@@ -121,8 +248,8 @@ return function(commands, h)
         until date.currentTime() - start >= 3
         h.fail('MASK_DELETE_FAILED', 'Mask remains after deletion')
     end
-    function commands.masks_write(args, allowed)
-        local catalog, photo = h.findPhoto(args.photo_id, true)
+    function commands.masks_write(args, allowed, cleanup)
+        local catalog, photo = h.findPhoto(args.photo_id, not cleanup)
         if (args.append == nil) == (args.replace == nil) then h.fail('INVALID_ARGUMENT') end
         local input = args.append or args.replace
         if type(input) ~= 'table' then h.fail('INVALID_ARGUMENT') end
@@ -138,7 +265,7 @@ return function(commands, h)
         local wanted = args.replace and h.plain(args.replace) or h.plain(old)
         if args.append then wanted[#wanted + 1] = h.plain(args.append) end
         local function apply(value)
-            h.write(catalog, photo, true, allowed, 'Style Match masks', function()
+            h.write(catalog, photo, not cleanup, allowed, 'Style Match masks', function()
                 photo:applyDevelopSettings({MaskGroupBasedCorrections = h.plain(value)}, 'Style Match masks')
             end)
         end

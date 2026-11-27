@@ -94,7 +94,7 @@ local function write(catalog, photo, checkTarget, allowed, name, fn)
 end
 
 function commands.ping(_, allowed)
-    return { lr_version = app.versionTable(), plugin_version = '0.5.0',
+    return { lr_version = app.versionTable(), plugin_version = '0.5.2',
         has_mask_api = type(controller.getAllMasks) == 'function'
             and type(controller.createNewMask) == 'function',
         catalog_path = app.activeCatalog():getPath(), catalog_allowed = allowed(), keys = keyTable }
@@ -304,4 +304,5 @@ end
 commands.helpers = { plain = plain, matches = matches, normalise = normalise, familyAllowed = familyAllowed,
     findPhoto = findPhoto, write = write, fail = fail }
 require('Masks')(commands, commands.helpers)
+require('Refs')(commands, commands.helpers)
 return commands
