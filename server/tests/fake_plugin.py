@@ -164,7 +164,7 @@ class FakePlugin:
                             reply = {'id': msg['id'], 'ok': False,
                                      'error': {'code': str(exc), 'message': str(exc),
                                                'hint': 'B?m OK trong Lightroom n?u c? h?p tho?i.'
-                                               if str(exc) == 'NO_DETECTION' else ''}}
+                                               if str(exc) == 'NO_DETECTION' else '', **exc.details}}
                         if len(self.connections) > 1:
                             ready, _, _ = select.select([self.connections[1]], [], [], 0)
                             if ready and not self.connections[1].recv(1, socket.MSG_PEEK):
@@ -265,12 +265,85 @@ class FakePlugin:
             if not reused:
                 self.references[path] = str(uuid.uuid4())
             self.ref_collection.add(self.references[path])
+            self.photos.setdefault(self.references[path], copy.deepcopy(self.photos['photo-1']))
             return {'photo_id': self.references[path], 'reused': reused}
-        if args.get('photo_id') not in ('photo-1', 'photo-2'):
+        if cmd == 'region_render':
+            photo, user = args['photo_id'], args['user_photo_id']
+            if user in self.ref_collection:
+                raise FakeError('REFERENCE_PHOTO')
+            if self.photo_id != user:
+                raise FakeError('TARGET_CHANGED')
+            reference = photo != user
+            if reference and photo not in self.ref_collection:
+                raise FakeError('PHOTO_NOT_FOUND')
+            if photo not in self.photos:
+                raise FakeError('PHOTO_NOT_FOUND')
+            regions = args.get('regions', ['subject'])
+            if not regions or len(set(regions)) != len(regions) or any(x not in ('subject', 'sky') for x in regions):
+                raise FakeError('INVALID_ARGUMENT')
+            created, detected, renders, mask_ids = [], {}, {}, {}
+            start = time.monotonic()
+            self.photo_id = photo
+            self.settings = self.photos[photo]
+            def call(command, **kwargs):
+                return self.dispatch({'token': self.token, 'cmd': command, 'args': {'photo_id': photo, **kwargs}})
+            def inject(step):
+                if args.get('fail_after') == step:
+                    raise FakeError('INJECTED_FAILURE')
+            try:
+                inject('select')
+                if reference and self.photos[photo].get('MaskGroupBasedCorrections'):
+                    call('masks_write', replace=[])
+                render_args = {'out_dir': args['out_dir'], 'long_edge': args.get('long_edge', 512)}
+                renders['base'] = call('render_preview', **render_args)['path']
+                for kind in regions:
+                    if kind in self.no_detection:
+                        detected[kind] = False
+                        continue
+                    mask_id = call('mask_create', kind=kind)['mask_id']
+                    created.append(mask_id)
+                    mask_ids[kind], detected[kind] = mask_id, True
+                    inject('mask')
+                    call('mask_set', mask_id=mask_id, params={'local_Exposure': -4})
+                    if self.commit_lag_s:
+                        time.sleep(self.commit_lag_s)
+                    renders[kind] = call('render_preview', **render_args)['path']
+                    inject('render')
+                    if not reference or kind != regions[-1]:
+                        call('mask_set', mask_id=mask_id, params={'local_Exposure': 0})
+                        if self.commit_lag_s:
+                            time.sleep(self.commit_lag_s)
+                            call('get_settings')
+                if reference or not args.get('keep_masks'):
+                    current = self.photos[photo].get('MaskGroupBasedCorrections', [])
+                    call('masks_write', replace=[] if reference else [m for m in current
+                         if m['CorrectionID'] not in created])
+                return {'renders': renders, 'detected': detected, 'mask_ids': mask_ids,
+                        'timings_ms': {'total': (time.monotonic() - start) * 1000}, 'restored': True}
+            except FakeError as exc:
+                current = self.photos[photo].get('MaskGroupBasedCorrections', [])
+                try:
+                    if self.mask_delete_fails:
+                        raise FakeError('MASK_DELETE_FAILED')
+                    call('masks_write', replace=[] if reference else [m for m in current
+                         if m['CorrectionID'] not in created], cleanup=True)
+                except FakeError:
+                    if reference:
+                        exc = FakeError('REF_RESTORE_FAILED')
+                if not reference:
+                    current = self.photos[photo].get('MaskGroupBasedCorrections', [])
+                    exc.details = {'created_mask_ids': created, 'remaining_mask_ids': [x for x in created
+                                   if any(m['CorrectionID'] == x for m in current)]}
+                raise exc
+            finally:
+                self.photo_id = user
+                self.settings = self.photos[user]
+        if args.get('photo_id') not in self.photos:
             raise FakeError('PHOTO_NOT_FOUND')
         if cmd in ('set_settings', 'render_preview', 'snapshot_create', 'snapshot_restore',
                    'mask_create', 'mask_set', 'mask_list', 'mask_delete', 'masks_write'):
-            if args['photo_id'] != self.photo_id and not (cmd == 'set_settings' and args.get('finalize')):
+            if args['photo_id'] != self.photo_id and not (cmd == 'set_settings' and args.get('finalize')) \
+                    and not (cmd == 'masks_write' and args.get('cleanup')):
                 raise FakeError('TARGET_CHANGED')
         if cmd == 'get_settings':
             return copy.deepcopy(self.photos[args['photo_id']])
@@ -393,6 +466,10 @@ class FakePlugin:
             output.mkdir(parents=True, exist_ok=True)
             path = output / (uuid.uuid4().hex + '.jpg')
             rgb = toy_render(self.scene, self.settings)
+            for mask in self.settings.get('MaskGroupBasedCorrections', []):
+                if mask.get('params', {}).get('local_Exposure') == -4:
+                    rgb = rgb.copy()
+                    rgb[:, :rgb.shape[1] // 2] *= 0.25
             image = Image.fromarray(np.uint8(np.clip(rgb, 0, 1) * 255))
             image.thumbnail((args['long_edge'], args['long_edge']), Image.Resampling.LANCZOS)
             image.save(path, 'JPEG', quality=85)
@@ -417,4 +494,6 @@ class FakePlugin:
 
 
 class FakeError(Exception):
-    pass
+    def __init__(self, code):
+        super().__init__(code)
+        self.details = {}

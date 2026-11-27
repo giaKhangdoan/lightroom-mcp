@@ -152,6 +152,184 @@ return function(commands, h)
         until date.currentTime() - start >= 8
         h.fail('READBACK_TIMEOUT')
     end
+    local function stableMasks(photo, required)
+        local start, last = date.currentTime(), nil
+        repeat
+            local current = h.plain(photo:getDevelopSettings().MaskGroupBasedCorrections or {})
+            local present = {}
+            for _, mask in ipairs(current) do present[mask.CorrectionID] = true end
+            local complete = true
+            for _, maskId in ipairs(required) do
+                if not present[maskId] then complete = false end
+            end
+            if complete and last and h.matches(current, last, 0) then return current end
+            last = current
+            tasks.sleep(0.1)
+        until date.currentTime() - start >= 3
+        h.fail('READBACK_TIMEOUT')
+    end
+    function commands.region_render(args, allowed)
+        local regions = args.regions or {'subject'}
+        if type(regions) ~= 'table' or #regions == 0 or type(args.out_dir) ~= 'string'
+            or type(args.user_photo_id) ~= 'string' or type(args.refs_dir) ~= 'string' then
+            h.fail('INVALID_ARGUMENT')
+        end
+        local seen = {}
+        for _, kind in ipairs(regions) do
+            if (kind ~= 'subject' and kind ~= 'sky') or seen[kind] then h.fail('INVALID_ARGUMENT') end
+            seen[kind] = true
+        end
+        local catalog, user = h.findPhoto(args.user_photo_id, true)
+        local path = (user:getRawMetadata('path') or ''):gsub('\\', '/'):lower()
+        local root = args.refs_dir:gsub('\\', '/'):lower():gsub('/+$', '')
+        if root == '' then h.fail('INVALID_ARGUMENT') end
+        if path:sub(1, #root + 1) == root .. '/' then h.fail('REFERENCE_PHOTO') end
+        local group = collection(catalog)
+        if group then
+            for _, member in ipairs(group:getPhotos() or {}) do
+                if id(member) == args.user_photo_id then h.fail('REFERENCE_PHOTO') end
+            end
+        end
+        local reference = args.photo_id ~= args.user_photo_id
+        local started, switched, entered = date.currentTime(), false, false
+        local created, timings = json.array(), {}
+        local result = {renders = {}, detected = {}, mask_ids = {}, timings_ms = timings, restored = true}
+        local function timed(name, fn)
+            local tick = date.currentTime()
+            local value = fn()
+            timings[name] = (date.currentTime() - tick) * 1000
+            return value
+        end
+        local function injected(step)
+            if args.fail_after == step then h.fail('INJECTED_FAILURE', step) end
+        end
+        local ok, err = tasks.pcall(function()
+            if reference then
+                local selected = timed('select', function() return commands.select_photo(args, allowed) end)
+                if not selected.selected then
+                    if not selected.restored then h.fail('SELECTION_RESTORE_FAILED') end
+                    h.fail('SELECTION_FAILED', selected.error)
+                end
+                switched, entered = true, true
+                injected('select')
+            else
+                injected('select')
+            end
+            local _, photo = h.findPhoto(args.photo_id, true)
+            entered = true
+            if reference and #(photo:getDevelopSettings().MaskGroupBasedCorrections or {}) > 0 then
+                local clearOk = tasks.pcall(function()
+                    timed('preclear', function()
+                        commands.masks_write({photo_id = args.photo_id, replace = {}}, allowed)
+                    end)
+                end)
+                if not clearOk or #(photo:getDevelopSettings().MaskGroupBasedCorrections or {}) > 0 then
+                    h.fail('REF_RESTORE_FAILED')
+                end
+            end
+            local function render()
+                return commands.render_preview({photo_id = args.photo_id, out_dir = args.out_dir,
+                    long_edge = args.long_edge or 512}).path
+            end
+            result.renders.base = timed('base_render', render)
+            for index, kind in ipairs(regions) do
+                local made, mask = tasks.pcall(function()
+                    return timed(kind .. '_create', function()
+                        return commands.mask_create({photo_id = args.photo_id, kind = kind}, allowed)
+                    end)
+                end)
+                if not made and type(mask) == 'table' and mask.code == 'NO_DETECTION' then
+                    result.detected[kind] = false
+                elseif not made then error(mask, 0)
+                else
+                    local maskId = mask.mask_id
+                    created[#created + 1] = maskId
+                    result.mask_ids[kind], result.detected[kind] = maskId, true
+                    injected('mask')
+                    local function exposure(value)
+                        local before = h.plain(photo:getDevelopSettings())
+                        local set = commands.mask_set({photo_id = args.photo_id, mask_id = maskId,
+                            params = {local_Exposure = value}}, allowed)
+                        if set.changed then stable(photo, before, maskId, value) end
+                    end
+                    timed(kind .. '_dark_commit', function() exposure(-4) end)
+                    result.renders[kind] = timed(kind .. '_render', render)
+                    injected('render')
+                    -- Earlier masks must be neutral for the next region's render.
+                    if not reference or index < #regions then
+                        timed(kind .. '_reset_commit', function() exposure(0) end)
+                    end
+                end
+            end
+        end)
+        local cleanupOk, cleanupErr, observed = true, nil, #created == 0
+        if entered and (reference or #created > 0) and (reference or not ok or not args.keep_masks) then
+            cleanupOk, cleanupErr = tasks.pcall(function()
+                local _, photo = h.findPhoto(args.photo_id, false)
+                local current = stableMasks(photo, created)
+                observed = true
+                local remaining = {}
+                if not reference then
+                    local remove = {}
+                    for _, maskId in ipairs(created) do remove[maskId] = true end
+                    for _, mask in ipairs(current) do
+                        if not remove[mask.CorrectionID] then remaining[#remaining + 1] = h.plain(mask) end
+                    end
+                end
+                timed('cleanup', function()
+                    commands.masks_write({photo_id = args.photo_id, replace = remaining}, allowed, true)
+                end)
+                local actual = stableMasks(photo, {})
+                if reference and #actual > 0 then h.fail('REF_RESTORE_FAILED') end
+            end)
+        end
+        local originalCode = type(err) == 'table' and err.code or nil
+        if not cleanupOk then
+            if reference then
+                err = {code = 'REF_RESTORE_FAILED', message = tostring(cleanupErr)}
+                ok = false
+            elseif ok and type(cleanupErr) == 'table' then
+                err = cleanupErr
+            end
+        end
+        if switched then
+            local restoreOk, restored = tasks.pcall(function()
+                return timed('restore', function() return commands.selection_restore({}, allowed) end)
+            end)
+            result.restored = restoreOk and restored.restored and id(catalog:getTargetPhoto()) == args.user_photo_id
+            if not result.restored then
+                err = {code = 'SELECTION_RESTORE_FAILED', message = 'Selection restore failed',
+                    hint = 'Chọn lại ảnh của bạn trong Lightroom'}
+                err.restored = false
+                err.cleanup_error = not cleanupOk and cleanupErr or nil
+                err.cause = originalCode
+                ok = false
+            end
+        end
+        timings.total = (date.currentTime() - started) * 1000
+        if not ok or not cleanupOk then
+            if type(err) ~= 'table' then err = {code = 'INTERNAL_ERROR', message = tostring(err or cleanupErr)} end
+            if not reference then
+                local remaining, present = json.array(), {}
+                local readOk, masks = tasks.pcall(function()
+                    local _, photo = h.findPhoto(args.photo_id, false)
+                    return stableMasks(photo, {})
+                end)
+                readOk = readOk and observed
+                if readOk then
+                    for _, mask in ipairs(masks) do
+                        present[mask.CorrectionID] = true
+                    end
+                end
+                for _, maskId in ipairs(created) do
+                    if not readOk or present[maskId] then remaining[#remaining + 1] = maskId end
+                end
+                err.created_mask_ids, err.remaining_mask_ids = created, remaining
+            end
+            error(err, 0)
+        end
+        return result
+    end
     function commands.region_probe(args, allowed)
         if args.kind ~= 'subject' and args.kind ~= 'sky' then h.fail('INVALID_ARGUMENT') end
         local started, timings, maskId, switched, existing = date.currentTime(), {}, nil, false, nil

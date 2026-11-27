@@ -1,0 +1,164 @@
+import asyncio
+import os
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from lr_style_mcp import server as app
+from lr_style_mcp.bridge import Bridge, BridgeError
+
+REFERENCE_TARGET_SECONDS = 15
+USER_TARGET_SECONDS = 10
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def test_regions_fake(backend, tmp_path):
+    async def check():
+        bridge = Bridge(backend.path)
+        ref = 'reference'
+        backend.photos[ref] = backend.photos['photo-1'].copy()
+        backend.photos[ref]['MaskGroupBasedCorrections'] = [{'CorrectionID': 'old'}]
+        backend.ref_collection.add(ref)
+        backend.commit_lag_s = 2
+        backend.no_detection.add('sky')
+        args = dict(photo_id=ref, user_photo_id='photo-1', refs_dir=str(tmp_path),
+                    out_dir=str(tmp_path), regions=['subject', 'sky'], keep_masks=False)
+        result = await bridge.call('region_render', **args, timeout=60)
+        base = np.asarray(Image.open(result['renders']['base']), dtype=float)
+        dark = np.asarray(Image.open(result['renders']['subject']), dtype=float)
+        assert dark[:, :128].mean() < base[:, :128].mean() * .7
+        assert result['detected'] == {'subject': True, 'sky': False}
+        assert backend.photos[ref]['MaskGroupBasedCorrections'] == []
+        assert backend.photo_id == 'photo-1'
+        for step in ('select', 'mask', 'render'):
+            backend.photos[ref]['MaskGroupBasedCorrections'] = [{'CorrectionID': 'old'}]
+            with pytest.raises(BridgeError) as exc:
+                await bridge.call('region_render', **args, fail_after=step, timeout=60)
+            assert exc.value.code == 'INJECTED_FAILURE'
+            assert backend.photo_id == 'photo-1' and backend.photos[ref]['MaskGroupBasedCorrections'] == []
+        backend.switch_target_after_n = len(backend.commands) + 2
+        start = len(backend.commands)
+        with pytest.raises(BridgeError) as exc:
+            await bridge.call('region_render', **args)
+        assert exc.value.code in ('TARGET_CHANGED', 'SELECTION_RESTORE_FAILED')
+        writes = {'masks_write', 'mask_create', 'mask_set', 'mask_delete', 'set_settings'}
+        assert not any(cmd in writes and a.get('photo_id') == 'photo-2'
+                       for cmd, a in backend.commands[start:])
+        args.update(photo_id='photo-1', regions=['subject'], keep_masks=True)
+        result = await bridge.call('region_render', **args, timeout=60)
+        mask = backend.photos['photo-1']['MaskGroupBasedCorrections'][-1]
+        assert result['mask_ids']['subject'] == mask['CorrectionID']
+        assert mask['params']['local_Exposure'] == 0
+        for failed in (False, True):
+            backend.mask_delete_fails = failed
+            with pytest.raises(BridgeError) as exc:
+                await bridge.call('region_render', **args, fail_after='render', timeout=60)
+            detail = exc.value.as_dict()
+            assert len(detail['created_mask_ids']) == 1
+            assert detail['remaining_mask_ids'] == (detail['created_mask_ids'] if failed else [])
+        await bridge.close()
+    run(check())
+
+
+@pytest.mark.lr
+def test_real_reference_regions(monkeypatch):
+    root = os.environ.get('LRSM_REF_DIR')
+    if os.environ.get('LRSM_TEST_ALLOW_WRITES') != '1' or not root:
+        pytest.skip('Set LRSM_TEST_ALLOW_WRITES=1 and LRSM_REF_DIR')
+    async def check():
+        user = await app.selected()
+        measurements = []
+        for name in ('14.jpg', '13.jpg'):
+            _, ref = await app.ensure_reference(Path(root) / name)
+            for _ in range(5):
+                start = time.monotonic()
+                result = await app.render_regions(ref, user['photo_id'])
+                elapsed = time.monotonic() - start
+                print(name, elapsed, result['timings_ms'])
+                measurements.append((name, elapsed, result['timings_ms']))
+                assert result['restored'] and result['detected']['subject']
+                assert (await app.bridge.call('get_selected_photo'))['photo_id'] == user['photo_id']
+                settings = await app.bridge.call('get_settings', photo_id=ref)
+                assert not settings.get('MaskGroupBasedCorrections')
+            both = await app.render_regions(ref, user['photo_id'], ['subject', 'sky'])
+            print(name, 'subject+sky', both['timings_ms'])
+            assert both['detected']['subject'] and both['detected']['sky'] == (name == '14.jpg')
+            assert not (await app.bridge.call('get_settings', photo_id=ref)).get('MaskGroupBasedCorrections')
+            with pytest.raises(BridgeError):
+                await app.bridge.call('region_render', photo_id=ref, user_photo_id=user['photo_id'],
+                                      regions=['subject'], refs_dir=str(app.refs.refs_dir()),
+                                      out_dir=str(app.TEMP), fail_after='mask', timeout=60)
+            assert (await app.bridge.call('get_selected_photo'))['photo_id'] == user['photo_id']
+        await app.bridge.close()
+        assert all(seconds <= REFERENCE_TARGET_SECONDS for _, seconds, _ in measurements), measurements
+    run(check())
+
+
+@pytest.mark.lr
+def test_real_user_regions():
+    if os.environ.get('LRSM_TEST_ALLOW_WRITES') != '1':
+        pytest.skip('Set LRSM_TEST_ALLOW_WRITES=1')
+    async def check():
+        photo = await app.selected()
+        user = photo['photo_id']
+        info = await app.bridge.call('ping')
+        path, data = await app.mask_session(photo, info['catalog_path'])
+        kept = None
+        try:
+            start = time.monotonic()
+            result = await app.render_regions(user, user, ['subject'], True)
+            elapsed = time.monotonic() - start
+            print('user seconds:', elapsed, 'timings_ms:', result['timings_ms'], flush=True)
+            kept = result['mask_ids']['subject']
+            assert kept
+            data.setdefault('tool_masks', []).append(kept)
+            data['masks_touched'] = True
+            data['last_written_settings'] = await app.bridge.call('get_settings', photo_id=user)
+            app.save_session(path, data)
+            def correction(settings):
+                return next((m for m in settings.get('MaskGroupBasedCorrections', [])
+                             if m.get('CorrectionID') == kept), None)
+            assert correction(data['last_written_settings'])['LocalExposure2012'] == 0
+            for step in ('mask', 'render'):
+                with pytest.raises(BridgeError) as exc:
+                    await app.bridge.call('region_render', photo_id=user, user_photo_id=user,
+                                          regions=['subject'], refs_dir=str(app.refs.refs_dir()),
+                                          out_dir=str(app.TEMP), keep_masks=True, fail_after=step)
+                assert exc.value.code == 'INJECTED_FAILURE'
+                assert exc.value.as_dict()['remaining_mask_ids'] == []
+                assert correction(await app.bridge.call('get_settings', photo_id=user)) is not None
+            assert elapsed <= USER_TARGET_SECONDS, (elapsed, result['timings_ms'])
+        finally:
+            if kept:
+                deleted = await app.mask_delete(kept)
+                print('Deleted kept mask:', kept, deleted, flush=True)
+                assert deleted.get('deleted') == kept
+            await app.bridge.close()
+    run(check())
+
+
+@pytest.mark.lr
+def test_real_click_during_reference():
+    root = os.environ.get('LRSM_REF_DIR')
+    if os.environ.get('LRSM_TEST_ALLOW_WRITES') != '1' or os.environ.get('LRSM_TEST_CLICK') != '1' or not root:
+        pytest.skip('Set LRSM_TEST_ALLOW_WRITES=1, LRSM_TEST_CLICK=1 and LRSM_REF_DIR')
+    async def check():
+        user = (await app.selected())['photo_id']
+        _, ref = await app.ensure_reference(Path(root) / '14.jpg')
+        print('Bấm ảnh B khi Lightroom đang hiển thị ảnh mẫu.')
+        restore_failed = False
+        try:
+            result = await app.render_regions(ref, user)
+            assert result['restored']
+        except BridgeError as exc:
+            assert exc.code in ('TARGET_CHANGED', 'SELECTION_RESTORE_FAILED')
+            restore_failed = exc.code == 'SELECTION_RESTORE_FAILED'
+        assert restore_failed or (await app.bridge.call('get_selected_photo'))['photo_id'] == user
+        await app.bridge.close()
+    run(check())

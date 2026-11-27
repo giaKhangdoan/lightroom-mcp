@@ -117,6 +117,9 @@ Codex CLI 0.171.0 đã nhận và xem trực tiếp ảnh trả về trong thử
 | `REF_NOT_FOUND` | Không tìm thấy ảnh mẫu. | Kiểm tra đường dẫn tuyệt đối. |
 | `REF_NOT_IMAGE` | File mẫu không đọc được như ảnh. | Chọn file ảnh hợp lệ. |
 | `SET_FAILED` | Một hoặc nhiều setting không ghi được. | Xem chi tiết, kiểm tra LR và setting. |
+| `SELECTION_RESTORE_FAILED` | Không khôi phục được ảnh đang chọn. | Chọn lại ảnh của bạn trong Lightroom. |
+| `REF_RESTORE_FAILED` | Không dọn được mask trên ảnh mẫu. | Kiểm tra và xoá mask trên ảnh mẫu. |
+| `INJECTED_FAILURE` | Lỗi được tiêm trong bài kiểm tra. | Chỉ dùng khi thử nghiệm. |
 | `SELECTION_FAILED` | Không chọn được ảnh mẫu. | Kiểm tra selection và collection trong Lightroom. |
 | `SELECTION_PENDING` | Còn selection đã lưu chưa khôi phục. | Chạy khôi phục selection trước khi thử lại. |
 | `SNAPSHOT_FAILED` | Không tạo hoặc khôi phục được snapshot. | Kiểm tra catalog và Develop rồi thử lại. |
@@ -165,3 +168,6 @@ Tắt **Automatically write changes into XMP** trong Catalog Settings; SDK khôn
 Trước khi chạy kiểm thử Lightroom phase 15 với `-m lr`, xóa các ảnh tham chiếu thử khỏi
 catalog thử, rồi làm trống `%LOCALAPPDATA%\lr-style-mcp\refs`. Hai bản sao do spike tạo
 có hash bắt đầu bằng `0e89d7` và `f8ac45` cũng cần được dọn.
+
+Lần `style_compare` đầu với ảnh mẫu mới, không thao tác trong Lightroom khoảng 15 giây.
+Việc tạo bản đồ vùng có thể thêm 2–3 bước History cho mỗi mask trên ảnh của bạn.

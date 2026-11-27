@@ -94,7 +94,7 @@ local function write(catalog, photo, checkTarget, allowed, name, fn)
 end
 
 function commands.ping(_, allowed)
-    return { lr_version = app.versionTable(), plugin_version = '0.5.4',
+    return { lr_version = app.versionTable(), plugin_version = '0.5.6',
         has_mask_api = type(controller.getAllMasks) == 'function'
             and type(controller.createNewMask) == 'function',
         catalog_path = app.activeCatalog():getPath(), catalog_allowed = allowed(), keys = keyTable }
@@ -291,12 +291,14 @@ function commands.snapshot_restore(args, allowed)
 end
 
 function commands.ensureDevelop(photo)
-    if view.getCurrentModuleName() ~= 'develop' then view.switchToModule('develop') end
+    local settle = view.getCurrentModuleName() ~= 'develop'
+    if settle then view.switchToModule('develop') end
     for _ = 1, 50 do
         if view.getCurrentModuleName() == 'develop' and app.activeCatalog():getTargetPhoto() == photo then
-            tasks.sleep(0.5)
+            if settle then tasks.sleep(0.5) end
             return true
         end
+        settle = true
         tasks.sleep(0.1)
     end
     fail('NEEDS_DEVELOP', 'Develop is not ready', 'B\225\186\165m D trong Lightroom.')

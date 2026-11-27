@@ -67,11 +67,15 @@ return function(commands, h)
         local before = {}
         for _, mask in ipairs(controller.getAllMasks() or {}) do before[mask.ID] = true end
         controller.selectTool('masking')
+        h.findPhoto(args.photo_id, true)
         controller.createNewMask('aiSelection', args.kind)
         local start = date.currentTime()
         repeat
             for _, mask in ipairs(controller.getAllMasks() or {}) do
-                if mask.ID and not before[mask.ID] then return {mask_id = mask.ID, name = mask.Name} end
+                if mask.ID and not before[mask.ID] then
+                    h.findPhoto(args.photo_id, true)
+                    return {mask_id = mask.ID, name = mask.Name}
+                end
             end
             tasks.sleep(0.25)
         until date.currentTime() - start >= 10
@@ -103,6 +107,7 @@ return function(commands, h)
         end
         for key, value in pairs(args.params) do
             changed = changed or differs(key, controller.getValue(key), value)
+            h.findPhoto(args.photo_id, true)
             controller.setValue(key, value)
         end
         for key, value in pairs(args.params) do

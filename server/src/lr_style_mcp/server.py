@@ -97,6 +97,13 @@ async def ensure_reference(path):
     return sha1, photo['photo_id']
 
 
+async def render_regions(photo_id, user_photo_id, regions=None, keep_masks=False):
+    """Caller must hold operation_lock; user_photo_id must come from selected()."""
+    return await bridge.call('region_render', photo_id=photo_id, user_photo_id=user_photo_id,
+                             regions=regions or ['subject'], keep_masks=keep_masks,
+                             out_dir=str(TEMP), long_edge=512, refs_dir=str(refs.refs_dir()))
+
+
 async def preview(photo):
     global pending_render
     task = asyncio.create_task(bridge.call('render_preview', photo_id=photo['photo_id'],

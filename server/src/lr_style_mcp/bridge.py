@@ -10,12 +10,13 @@ from pathlib import Path
 
 
 class BridgeError(Exception):
-    def __init__(self, code, message='', hint=''):
+    def __init__(self, code, message='', hint='', **details):
         self.code, self.message, self.hint = code, message or code, hint
+        self.details = details
         super().__init__(self.message)
 
     def as_dict(self):
-        return {'code': self.code, 'message': self.message, 'hint': self.hint}
+        return {'code': self.code, 'message': self.message, 'hint': self.hint, **self.details}
 
 
 class Bridge:
@@ -63,7 +64,8 @@ class Bridge:
                         code = error.get('code', 'INTERNAL_ERROR')
                         if code == 'BUSY':
                             raise BridgeError('LR_BUSY', hint='Chỉ chạy một client MCP một lúc.')
-                        raise BridgeError(code, error.get('message', ''), error.get('hint', ''))
+                        raise BridgeError(code, error.get('message', ''), error.get('hint', ''),
+                                          **{k: v for k, v in error.items() if k not in ('code', 'message', 'hint')})
                     return reply['result']
 
     async def _connect(self, timeout):
@@ -120,7 +122,8 @@ class Bridge:
                                           'trong Lightroom nếu có.')
 
     async def call(self, command, *, timeout=None, **args):
-        default = 45 if command.startswith('mask') else 30 if command == 'render_preview' else 10
+        default = 60 if command == 'region_render' else (
+            45 if command.startswith('mask') else 30 if command == 'render_preview' else 10)
         deadline = time.monotonic() + timeout if timeout is not None else None
         try:
             if deadline is None:

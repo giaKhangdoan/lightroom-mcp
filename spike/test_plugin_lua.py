@@ -643,7 +643,7 @@ def test_mask_readback_tolerance_and_failed_delete(tmp_path):
 def test_plugin_manifest_version():
     lua = runtime()
     info = lua.execute((PLUGIN / 'Info.lua').read_text(encoding='utf-8'))
-    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 4)
+    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 6)
 
 
 def test_local_probe_restores_after_controller_error(tmp_path):
@@ -938,4 +938,154 @@ def test_region_probe_falls_back_after_selection_changes(tmp_path):
         require('Refs')(commands, h)
         local result = commands.region_probe({photo_id = 'a', kind = 'subject'}, function() return true end)
         assert(result.cleaned and result.mask_id == 'probe' and settings.MaskGroupBasedCorrections == original)
+    """)
+
+
+def test_region_render_lua_cleanup_and_commit(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local settings = {MaskGroupBasedCorrections = {}}
+        local target = 'user'
+        local user = {getRawMetadata = function(_, k) return k == 'uuid' and 'user' or 'user.jpg' end,
+            getDevelopSettings = function() return settings end}
+        local ref = {getRawMetadata = function(_, k) return k == 'uuid' and 'ref' or 'refs/ref.jpg' end,
+            getDevelopSettings = function() return settings end}
+        local group = {getName = function() return 'Style Match – references' end,
+            getPhotos = function() return {ref} end}
+        modules.LrApplicationView = {getCurrentModuleName = function() return 'develop' end,
+            switchToModule = function() end}
+        catalog.getChildCollections = function() return {group} end
+        catalog.getTargetPhoto = function() return target == 'user' and user or ref end
+        catalog.getTargetPhotos = function() return {user} end
+        catalog.getActiveSources = function() return {'original'} end
+        catalog.setActiveSources = function() end
+        catalog.setSelectedPhotos = function(_, photo) target = photo == user and 'user' or 'ref' end
+        local writes, late, failWrite, delay = 0, nil, false, 2
+        local read = user.getDevelopSettings
+        local function delayed()
+            if late and modules.LrDate.currentTime() >= late then
+                settings.MaskGroupBasedCorrections = {{CorrectionID = 'new', LocalExposure2012 = 0}}
+                late = nil
+            end
+            return read()
+        end
+        user.getDevelopSettings, ref.getDevelopSettings = delayed, delayed
+        local commands = {ensureDevelop = function() end,
+            render_preview = function() return {path = 'render.jpg'} end,
+            mask_create = function()
+                if late then late = modules.LrDate.currentTime() + delay
+                else settings.MaskGroupBasedCorrections = {{CorrectionID = 'new', LocalExposure2012 = 0}} end
+                return {mask_id = 'new'}
+            end,
+            mask_set = function(args)
+                settings.MaskGroupBasedCorrections[1].LocalExposure2012 = args.params.local_Exposure / 4
+                return {changed = true}
+            end,
+            masks_write = function(args, _, cleanup)
+                writes = writes + 1
+                if failWrite then error({code = 'WRITE_FAILED'}) end
+                assert(cleanup)
+                settings.MaskGroupBasedCorrections = args.replace
+            end}
+        local function same(a, b)
+            if type(a) ~= type(b) then return false end
+            if type(a) ~= 'table' then return a == b end
+            for k, v in pairs(a) do if not same(v, b[k]) then return false end end
+            for k in pairs(b) do if a[k] == nil then return false end end
+            return true
+        end
+        local function copy(a)
+            if type(a) ~= 'table' then return a end
+            local b = {}; for k, v in pairs(a) do b[k] = copy(v) end; return b
+        end
+        local h = {findPhoto = function(photo, selected)
+                if selected and photo ~= target then error({code = 'TARGET_CHANGED'}) end
+                return catalog, photo == 'ref' and ref or user
+            end, plain = copy, matches = same, fail = function(code) error({code = code}) end}
+        require('Refs')(commands, h)
+        local args = {photo_id = 'ref', user_photo_id = 'user', refs_dir = 'refs', out_dir = 'out',
+            regions = {'subject'}, fail_after = 'render'}
+        local ok, err = pcall(commands.region_render, args, function() return true end)
+        assert(not ok and err.code == 'INJECTED_FAILURE' and writes == 1)
+        assert(target == 'user' and #settings.MaskGroupBasedCorrections == 0)
+        args.photo_id, args.keep_masks, args.fail_after = 'user', true, nil
+        local result = commands.region_render(args, function() return true end)
+        assert(result.detected.subject and result.mask_ids.subject == 'new')
+        assert(settings.MaskGroupBasedCorrections[1].LocalExposure2012 == 0)
+        args.fail_after = 'render'
+        ok, err = pcall(commands.region_render, args, function() return true end)
+        assert(not ok and #err.created_mask_ids == 1 and #err.remaining_mask_ids == 0)
+        for _, photo in ipairs({'ref', 'user'}) do
+            settings.MaskGroupBasedCorrections = {}
+            args.photo_id, args.fail_after, late = photo, 'mask', 1
+            ok, err = pcall(commands.region_render, args, function() return true end)
+            assert(not ok and err.code == 'INJECTED_FAILURE')
+            assert(not late and #settings.MaskGroupBasedCorrections == 0)
+            if photo == 'user' then assert(#err.remaining_mask_ids == 0) end
+        end
+        settings.MaskGroupBasedCorrections = {}
+        args.photo_id, args.fail_after, late, delay = 'user', 'mask', 1, 4
+        ok, err = pcall(commands.region_render, args, function() return true end)
+        assert(not ok and err.code == 'INJECTED_FAILURE' and #err.remaining_mask_ids == 1)
+        late = nil
+        local before = writes
+        args.photo_id, args.fail_after = 'user', 'select'
+        ok, err = pcall(commands.region_render, args, function() return true end)
+        assert(not ok and err.code == 'INJECTED_FAILURE' and writes == before)
+        args.photo_id, args.fail_after, failWrite = 'user', nil, true
+        args.keep_masks = false
+        ok, err = pcall(commands.region_render, args, function() return true end)
+        assert(not ok and err.code == 'WRITE_FAILED')
+        settings.MaskGroupBasedCorrections = {}
+        args.photo_id, args.fail_after = 'ref', 'mask'
+        catalog.setSelectedPhotos = function(_, photo) if photo == ref then target = 'ref' end end
+        ok, err = pcall(commands.region_render, args, function() return true end)
+        assert(not ok and err.code == 'SELECTION_RESTORE_FAILED' and err.restored == false)
+        assert(err.cause == 'INJECTED_FAILURE' and err.cleanup_error.code == 'WRITE_FAILED')
+    """)
+
+
+def test_ensure_develop_settles_only_after_transition(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local module, target, sleeps = 'develop', nil, {}
+        local photo = {}
+        modules.LrApplicationView = {getCurrentModuleName = function() return module end,
+            switchToModule = function(value) module = value end}
+        modules.LrTasks.sleep = function(t) sleeps[#sleeps + 1] = t; target = photo end
+        catalog.getTargetPhoto = function() return target end
+        local commands = require 'Commands'
+        target = photo
+        commands.ensureDevelop(photo)
+        assert(#sleeps == 0)
+        module = 'library'
+        commands.ensureDevelop(photo)
+        assert(#sleeps == 1 and sleeps[1] == .5)
+        sleeps, target = {}, nil
+        commands.ensureDevelop(photo)
+        assert(#sleeps == 2 and sleeps[1] == .1 and sleeps[2] == .5)
+    """)
+
+
+def test_mask_create_rechecks_target(tmp_path):
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local a, b, target = {}, {}, nil
+        target = a
+        modules.LrApplicationView = {getCurrentModuleName = function() return 'develop' end}
+        modules.LrDevelopController = {getAllMasks = function() return {{ID = 'b-mask'}} end,
+            createNewMask = function() target = b end, selectMask = function() end,
+            selectTool = function() end}
+        local calls = 0
+        modules.LrDevelopController.getAllMasks = function()
+            calls = calls + 1
+            return calls == 1 and {} or {{ID = 'b-mask'}}
+        end
+        a.getRawMetadata = function() return 'a' end
+        b.getRawMetadata = function() return 'b' end
+        catalog.getTargetPhoto = function() return target end
+        catalog.findPhotoByUuid = function() return a end
+        local ok, err = pcall(require('Commands').mask_create,
+            {photo_id = 'a', kind = 'subject'}, function() return true end)
+        assert(not ok and err.code == 'TARGET_CHANGED')
     """)
