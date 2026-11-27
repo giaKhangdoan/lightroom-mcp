@@ -22,3 +22,23 @@ Người dùng chạy trên catalog thử với bản sao ảnh, ghi kết quả
   `masks_restored` 100%. Không tự gọi `confirm=true`.
 - Lỗi / ghi chú: với `brightness: match`, `no_comparable_bins` xuất hiện ngay sau bước sáng nên không khớp
   WB/grading (cùng cặp ảnh với `keep` khớp được 19 slider) → phase 10.
+
+# Phase 10
+
+Chưa chạy đánh giá trên 10 cặp ảnh thật. Client được đánh giá là Codex; không dùng Gemini theo quyết định D4.
+Nếu dùng catalog thật: ghi đường dẫn bản sao lưu và xác nhận đã tắt XMP auto-write trước khi ghi vào catalog.
+
+Điền `eval/pairs.json`, chạy `check`, rồi chốt file trước khi tinh chỉnh trên 5 cặp `tune`.
+Trước khi chỉnh cặp `tuyet_rung`, chạy `python eval/run_eval.py capture <id> before`.
+Đo `neutral_roi` phía ảnh trên ảnh Lightroom đã render và crop, ví dụ ảnh từ lệnh `capture <id> before`,
+không đo trên file gốc. Đóng MCP client (Codex) trước khi chạy `capture`: plugin chỉ phục vụ một client
+mỗi lần, nếu không sẽ gặp `LR_BUSY`.
+
+### Thay đổi matcher trước khi chốt pairs.json
+
+- R1/R2: vẫn áp dụng các khóa CRS khi mất bin, đồng thời giữ kết quả WB và độ sáng đã hoàn thành.
+- Khi WB đã đạt ngưỡng nhưng có CRS, matcher vẫn áp dụng các khóa CRS được chọn trước khi dừng.
+Sau `blind`, điền `eval/scores.json`: `pass` là boolean cho từng ảnh mù; `us3` và `revert` là
+boolean cho từng cặp, `descriptions` là mô tả nguyên văn của AI. Chỉ đánh dấu hoàn tác đúng khi
+đã kiểm tra toàn bộ trường và mask. Ghi kết quả cặp #12, nguyên nhân và đề xuất cho tiêu chí trượt
+sau khi chạy đánh giá. Mẫu 5 cặp chấm điểm nhỏ; một cặp làm thay đổi tỷ lệ 20%.

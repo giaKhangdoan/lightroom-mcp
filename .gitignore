@@ -6,3 +6,6 @@ spike/out/
 *.lrcat*
 .codex-runs/
 *.egg-info/
+eval/out/
+eval/blind/
+eval/blind-key.json

@@ -1,0 +1,119 @@
+[
+  {
+    "id": "01",
+    "reference": "TODO",
+    "photo": "TODO",
+    "split": "tune",
+    "tags": [],
+    "neutral_roi": null,
+    "brightness": "keep",
+    "excluded_from_score": false
+  },
+  {
+    "id": "02",
+    "reference": "TODO",
+    "photo": "TODO",
+    "split": "tune",
+    "tags": [],
+    "neutral_roi": null,
+    "brightness": "keep",
+    "excluded_from_score": false
+  },
+  {
+    "id": "03",
+    "reference": "TODO",
+    "photo": "TODO",
+    "split": "tune",
+    "tags": [],
+    "neutral_roi": null,
+    "brightness": "keep",
+    "excluded_from_score": false
+  },
+  {
+    "id": "04",
+    "reference": "TODO",
+    "photo": "TODO",
+    "split": "tune",
+    "tags": [],
+    "neutral_roi": null,
+    "brightness": "keep",
+    "excluded_from_score": false
+  },
+  {
+    "id": "05",
+    "reference": "TODO",
+    "photo": "TODO",
+    "split": "tune",
+    "tags": [],
+    "neutral_roi": null,
+    "brightness": "keep",
+    "excluded_from_score": false
+  },
+  {
+    "id": "06",
+    "reference": "TODO",
+    "photo": "TODO",
+    "split": "score",
+    "tags": [
+      "nang_vang"
+    ],
+    "neutral_roi": {
+      "reference": "TODO",
+      "photo": "TODO"
+    },
+    "brightness": "keep",
+    "excluded_from_score": false
+  },
+  {
+    "id": "07",
+    "reference": "TODO",
+    "photo": "TODO",
+    "split": "score",
+    "tags": [
+      "tuyet_rung"
+    ],
+    "neutral_roi": null,
+    "brightness": "keep",
+    "excluded_from_score": false
+  },
+  {
+    "id": "08",
+    "reference": "TODO",
+    "photo": "TODO",
+    "split": "score",
+    "tags": [],
+    "neutral_roi": null,
+    "brightness": "keep",
+    "excluded_from_score": false
+  },
+  {
+    "id": "09",
+    "reference": "TODO",
+    "photo": "TODO",
+    "split": "score",
+    "tags": [],
+    "neutral_roi": null,
+    "brightness": "keep",
+    "excluded_from_score": false
+  },
+  {
+    "id": "10",
+    "reference": "TODO",
+    "photo": "TODO",
+    "split": "score",
+    "tags": [],
+    "neutral_roi": null,
+    "brightness": "keep",
+    "excluded_from_score": false
+  },
+  {
+    "id": "12",
+    "reference": "TODO",
+    "photo": "TODO",
+    "split": "score",
+    "tags": [],
+    "neutral_roi": null,
+    "brightness": "keep",
+    "excluded_from_score": true
+  }
+]
