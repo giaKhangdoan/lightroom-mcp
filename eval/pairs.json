@@ -1,8 +1,8 @@
 [
   {
     "id": "01",
-    "reference": "TODO",
-    "photo": "TODO",
+    "reference": "E:\\lr-test\\eval\\mau\\mau_muted.jpg",
+    "photo": "p01_1.jpg",
     "split": "tune",
     "tags": [],
     "neutral_roi": null,
@@ -11,8 +11,8 @@
   },
   {
     "id": "02",
-    "reference": "TODO",
-    "photo": "TODO",
+    "reference": "E:\\lr-test\\eval\\mau\\mau_magenta.jpg",
+    "photo": "p02_4.jpg",
     "split": "tune",
     "tags": [],
     "neutral_roi": null,
@@ -21,8 +21,8 @@
   },
   {
     "id": "03",
-    "reference": "TODO",
-    "photo": "TODO",
+    "reference": "E:\\lr-test\\eval\\mau\\mau_pastel.jpg",
+    "photo": "p03_IMG_0637.png",
     "split": "tune",
     "tags": [],
     "neutral_roi": null,
@@ -31,8 +31,8 @@
   },
   {
     "id": "04",
-    "reference": "TODO",
-    "photo": "TODO",
+    "reference": "E:\\lr-test\\eval\\mau\\mau_moodygreen.jpg",
+    "photo": "p04_IMG_6307.png",
     "split": "tune",
     "tags": [],
     "neutral_roi": null,
@@ -41,8 +41,8 @@
   },
   {
     "id": "05",
-    "reference": "TODO",
-    "photo": "TODO",
+    "reference": "E:\\lr-test\\eval\\mau\\mau_portra.jpg",
+    "photo": "p05_IMG_0709.DNG",
     "split": "tune",
     "tags": [],
     "neutral_roi": null,
@@ -51,23 +51,33 @@
   },
   {
     "id": "06",
-    "reference": "TODO",
-    "photo": "TODO",
+    "reference": "E:\\lr-test\\eval\\mau\\mau_golden.jpg",
+    "photo": "p06_IMG_9046.png",
     "split": "score",
     "tags": [
       "nang_vang"
     ],
     "neutral_roi": {
-      "reference": "TODO",
-      "photo": "TODO"
+      "reference": [
+        0.53,
+        0.23,
+        0.59,
+        0.25
+      ],
+      "photo": [
+        0.26,
+        0.05,
+        0.38,
+        0.3
+      ]
     },
     "brightness": "keep",
     "excluded_from_score": false
   },
   {
     "id": "07",
-    "reference": "TODO",
-    "photo": "TODO",
+    "reference": "E:\\lr-test\\eval\\mau\\mau_highkey.jpg",
+    "photo": "p07_IMG_0496-2.JPG",
     "split": "score",
     "tags": [
       "tuyet_rung"
@@ -78,8 +88,8 @@
   },
   {
     "id": "08",
-    "reference": "TODO",
-    "photo": "TODO",
+    "reference": "E:\\lr-test\\eval\\mau\\mau_tealorange.jpg",
+    "photo": "p08_7.jpg",
     "split": "score",
     "tags": [],
     "neutral_roi": null,
@@ -88,8 +98,8 @@
   },
   {
     "id": "09",
-    "reference": "TODO",
-    "photo": "TODO",
+    "reference": "E:\\lr-test\\eval\\mau\\mau_coolblue.jpg",
+    "photo": "p09_IMG_6420.png",
     "split": "score",
     "tags": [],
     "neutral_roi": null,
@@ -98,8 +108,8 @@
   },
   {
     "id": "10",
-    "reference": "TODO",
-    "photo": "TODO",
+    "reference": "E:\\lr-test\\eval\\mau\\mau_warmfilm.jpg",
+    "photo": "p10_IMG_0552.png",
     "split": "score",
     "tags": [],
     "neutral_roi": null,
@@ -108,8 +118,8 @@
   },
   {
     "id": "12",
-    "reference": "TODO",
-    "photo": "TODO",
+    "reference": "E:\\lr-test\\eval\\mau\\mau_beige.jpg",
+    "photo": "p12_IMG_6431.png",
     "split": "score",
     "tags": [],
     "neutral_roi": null,
