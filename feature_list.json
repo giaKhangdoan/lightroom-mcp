@@ -132,8 +132,8 @@
   {
     "id": "phase-14-local-params",
     "title": "Mở rộng thông số local của mask theo spike R1",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-27 LrC 13.0.1 plugin 0.5.4: test_real_local_params passed (Hue/Whites/Blacks/Texture/Amount trên mask Subject, đọc lại trong step/2, xoá sạch, ≤20 s); fake test_masks 58 passed.",
     "user_visible_behavior": "Cho `mask_set` nhận mọi thông số local mà R1 chứng minh đọc/ghi được trên LrC 13.0.1 (FR-06), ưu tiên Hue, Whites/Blacks, phủ màu (ToningHue/ToningSaturation), Texture, Amount, với biên và step thật từ spike. Thông số R1 NO-GO thì không thêm.",
     "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-14-local-params.md",
     "notes": "Covers stories: US3 (công cụ hoà chủ thể: giảm rực, ngả màu, phủ nhẹ).",
@@ -142,8 +142,8 @@
   {
     "id": "phase-15-ref-import",
     "title": "Bản sao hash, import ảnh mẫu, chặn ghi vào ảnh mẫu",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-27 LrC 13.0.1: import 14.jpg + bản đổi tên → dùng lại 1 ảnh, selection giữ nguyên; trên ảnh mẫu lr_set_settings/mask_create/add_light đều REFERENCE_PHOTO, ảnh mẫu không đổi; guard CATALOG_NOT_ALLOWED đã xác nhận ở spike R2 (lần chạy test bị LR_NOT_CONNECTED do LR đang đổi catalog).",
     "user_visible_behavior": "Đưa ảnh mẫu vào catalog đúng một lần mỗi nội dung (FR-02): server chép thành bản sao đặt tên theo sha1, plugin import vào collection \"Style Match – references\" và dùng lại các lần sau. Ảnh mẫu không bao giờ là đích của lệnh ghi thường (`REFERENCE_PHOTO`). Nếu R2 = NO-GO, phase này chỉ còn phần bản s",
     "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-15-ref-import.md",
     "notes": "Covers stories: US4 (nền: vùng của ảnh mẫu), US5 (không ghi nhầm ảnh mẫu).",

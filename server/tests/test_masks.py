@@ -522,7 +522,9 @@ def test_real_local_params(monkeypatch):
         ident = None
         try:
             photo = await app.selected()
-            ident = (await app.mask_create('subject'))['mask_id']
+            created = await app.mask_create('subject')
+            assert 'mask_id' in created, created
+            ident = created['mask_id']
             params = {'Hue': 12.24, 'Whites': 12.24, 'Blacks': -12.24, 'Texture': 12.24, 'Amount': 120.24}
             result = await app.mask_set(ident, params)
             assert 'error' not in result, result
