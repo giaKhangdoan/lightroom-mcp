@@ -5,3 +5,4 @@ __pycache__/
 spike/out/
 *.lrcat*
 .codex-runs/
+*.egg-info/
