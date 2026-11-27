@@ -98,5 +98,125 @@
     "verification_command": "git log so sánh: pairs.json commit trước mọi commit sửa trọng số && python eval/run_eval.py summary → eval/results.md: mốc cách cũ đã ghi; US3 mô tả AI đúng ≥ 4/5; chấm mù ≥ 4/5 và cao hơn mốc; b* trong neutral_roi ±3; median L ≤ 5; ≤ 25 slider tool đổi và 0 chạm biên 5/5; giảm ≥ 60%; ≤ 45 s 5/5; revert 5/5; E2E Codex + Gemini đạt; đường dẫn sao lưu catalog nếu dùng catalog thật",
     "notes": "Covers stories: US1, US2, US3, US4, US5, US6, US7. Catalog thật chỉ được thêm vào allowlist sau khi ghi đường dẫn bản sao lưu vào results.md và tắt XMP auto-write.",
     "priority": "P1"
+  },
+  {
+    "id": "phase-11-ref-spike",
+    "title": "Spike R1–R4 trên Lightroom Classic 13.0.1 thật",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "Trả lời bằng số đo bốn câu hỏi SDK mà các phase 14–17 dựa vào, trước khi viết code thật: thông số local nào của mask đọc/ghi được (R1), import ảnh mẫu + collection có an toàn không (R2), tạm đổi ảnh chọn rồi khôi phục có đúng và nhanh không (R3), bản đồ vùng bằng AI mask có đủ tốt và đủ nhanh không ",
+    "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-11-ref-spike.md",
+    "notes": "Covers stories: Nền cho US3 (thông số local), US4 (vùng của ảnh mẫu), US5 (mask của tool trên ảnh người dùng).",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-12-style-measures",
+    "title": "Số đo phối màu theo vùng, bảng màu, gam, alpha vùng",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "Đo được phối màu của mọi ảnh, **không cần vật xám**, theo vùng ảnh (subject / sky / background) × 3 vùng sáng (FR-01), kèm bảng màu 8 màu, gam của ảnh mẫu và danh sách màu của ảnh hiện tại nằm ngoài gam (FR-03). Thêm hàm tính alpha vùng từ hai render (dùng ở phase 17). Mọi thứ là hàm thuần numpy/sci",
+    "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-12-style-measures.md",
+    "notes": "Covers stories: US4, US3 (danh sách ngoài gam + % trùng da), US1 (nền).",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-13-target-image",
+    "title": "Ảnh đích cùng cảnh (MKL theo ô, chỉ màu)",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "Tạo \"đáp án nháp để nhìn\" (FR-04): ảnh của người dùng mang phối màu của ảnh mẫu, chuyển theo từng ô (vùng × 3 vùng sáng), **chỉ a*b*, giữ L của ảnh**, có clamp và guard da để không kéo màu nội dung hay độ sáng của ảnh mẫu sang. Thêm thước đo ΔE2000 chỉ màu theo vùng giữa render hiện tại và ảnh đích ",
+    "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-13-target-image.md",
+    "notes": "Covers stories: US4 (ảnh đích trong `compare`), US3 (da không kỳ), US1.",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-14-local-params",
+    "title": "Mở rộng thông số local của mask theo spike R1",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "Cho `mask_set` nhận mọi thông số local mà R1 chứng minh đọc/ghi được trên LrC 13.0.1 (FR-06), ưu tiên Hue, Whites/Blacks, phủ màu (ToningHue/ToningSaturation), Texture, Amount, với biên và step thật từ spike. Thông số R1 NO-GO thì không thêm.",
+    "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-14-local-params.md",
+    "notes": "Covers stories: US3 (công cụ hoà chủ thể: giảm rực, ngả màu, phủ nhẹ).",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-15-ref-import",
+    "title": "Bản sao hash, import ảnh mẫu, chặn ghi vào ảnh mẫu",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "Đưa ảnh mẫu vào catalog đúng một lần mỗi nội dung (FR-02): server chép thành bản sao đặt tên theo sha1, plugin import vào collection \"Style Match – references\" và dùng lại các lần sau. Ảnh mẫu không bao giờ là đích của lệnh ghi thường (`REFERENCE_PHOTO`). Nếu R2 = NO-GO, phase này chỉ còn phần bản s",
+    "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-15-ref-import.md",
+    "notes": "Covers stories: US4 (nền: vùng của ảnh mẫu), US5 (không ghi nhầm ảnh mẫu).",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-16-region-render",
+    "title": "Lệnh plugin `region_render` (tạm chọn ảnh mẫu, mask, render, dọn, khôi phục)",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "Một lệnh plugin duy nhất tạo các render cần cho bản đồ vùng (FR-02), cho cả ảnh mẫu (cần tạm chọn) và ảnh người dùng (đã được chọn). Mọi bước khôi phục — xoá mask tạm trên ảnh mẫu, trả settings ảnh mẫu về như cũ, chọn lại ảnh người dùng — chạy trong `pcall`/finally phía Lua, nên server chết hay lỗi ",
+    "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-16-region-render.md",
+    "notes": "Covers stories: US4 (vùng ảnh mẫu), US5 (mask trên ảnh người dùng vẫn hoàn tác được).",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-17-region-maps",
+    "title": "Bản đồ vùng phía server: alpha, cache, mask vùng của ảnh người dùng trong phiên",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "Biến các render của `region_render` thành bản đồ vùng mềm (alpha) cho cả hai ảnh, kèm độ tin cậy (FR-02). Ảnh mẫu: cache theo sha1 nên chỉ tốn thời gian một lần. Ảnh người dùng: mask Subject (+ Sky) được tạo **trong phiên** (snapshot, `tool_masks`, `masks_touched`) và giữ làm mask làm việc, tính vào",
+    "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-17-region-maps.md",
+    "notes": "Covers stories: US4, US5 (mask vùng nằm trong phiên, revert xoá được), US1.",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-18-style-compare",
+    "title": "`compare` mới: vòng 0 đầy đủ, các vòng sau bảng gọn, ảnh ghép mẫu | hiện tại | đích",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "`compare` trả cho Codex đúng thứ cần để quyết định (FR-01..04): ở vòng 0 (lần đầu với cặp ảnh này trong phiên) mở phiên phong cách, lấy vùng của hai ảnh, **đóng băng ảnh đích**, trả phân tích đầy đủ; ở các vòng sau chỉ trả bảng chênh lệch gọn (≤ ~600 token) + ảnh ghép ba khung có dải màu và gam. Giữ",
+    "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-18-style-compare.md",
+    "notes": "Covers stories: US4, US1, US3 (hue da mỗi vòng, danh sách ngoài gam).",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-19-style-draft",
+    "title": "Bản nháp đầu bằng gains (P1, CHỜ NGƯỜI DÙNG XÁC NHẬN)",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "Gánh cho Codex phần dễ dao động nhất — WB và Color Grading toàn ảnh — bằng một lần giải bình phương tối thiểu có biên trên hệ số đã đo (`calibration/gains-pv6.json`), đích là ảnh đích đã đóng băng; một render kiểm; tệ hơn thì trả lại như trước bản nháp. Không có DFO-LS, không vòng lặp render.",
+    "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-19-style-draft.md",
+    "notes": "Covers stories: US1 (bớt vòng, ≤ 10 phút).",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-20-loop-guards",
+    "title": "Luật vòng lặp: trần vòng, giới hạn bước, giảm nửa, chững, vòng tốt nhất, góp ý",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "Ngăn Codex lặp mãi, dao động hay làm quá tay (bài học PhotoArtAgent/RetouchLLM), bằng luật **do server đo và áp**, còn quyết định chỉnh gì vẫn là của Codex: trần vòng, giới hạn bước theo slider mỗi vòng, giảm nửa bước khi đổi chiều, khoá độ sáng, trần 25 slider/4 mask, gợi ý dừng khi chững, giữ và k",
+    "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-20-loop-guards.md",
+    "notes": "Covers stories: US1, US2 (góp ý), US3 (vòng vi phạm da không được chọn là tốt nhất), US5 (revert sau hai giai đoạn).",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-21-rulebook-workflow",
+    "title": "Bộ luật phối màu, quy trình FR-07, README, E2E Codex",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "Cho Codex biết **làm thế nào để phối màu** (FR-05) và **làm theo thứ tự nào** (FR-07), mà không làm phình ngữ cảnh mỗi lượt: bộ luật ≤ ~2.500 token giao một lần (prompt + resource MCP + kèm `compare` vòng 0); quy trình ngắn ở `instructions` và mô tả `compare`. README cập nhật. Chạy hết một phiên thậ",
+    "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-21-rulebook-workflow.md",
+    "notes": "Covers stories: US1, US2, US3, US5 (câu `confirm=true`).",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-22-ref-style-eval",
+    "title": "Đánh giá trên 5 cặp ảnh thật",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "Kiểm toàn bộ Success Criteria của spec trên 5 cặp thật, gồm `14.jpg` và `13.jpg` làm ảnh mẫu: người dùng chấm một lần ≥ 4/5 cặp đạt; ≤ 10 phút/ảnh; da trong khoảng; `compare` đủ số đo cho 5/5 ảnh mẫu; ≥ 1 vòng góp ý; revert 100% slider + mask 5/5; Codex không tự xác nhận hoàn tác.",
+    "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-22-ref-style-eval.md",
+    "notes": "Covers stories: US1, US2, US3, US4, US5.",
+    "priority": "P1"
   }
 ]
