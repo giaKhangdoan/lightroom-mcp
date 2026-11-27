@@ -69,7 +69,9 @@ end
 
 local function raw(photo)
     local format = photo:getRawMetadata('fileFormat')
-    return format == 'RAW' or format == 'DNG'
+    -- Linear/processed DNGs (embedded profile) expose only IncrementalTemperature/Tint, like JPEGs.
+    return (format == 'RAW' or format == 'DNG')
+        and (photo:getDevelopSettings() or {}).IncrementalTemperature == nil
 end
 
 local function write(catalog, photo, checkTarget, allowed, name, fn)

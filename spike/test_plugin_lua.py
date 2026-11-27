@@ -430,6 +430,32 @@ def test_snapshot_readback_waits_for_delayed_restore(tmp_path):
     """)
 
 
+def test_processed_dng_uses_incremental_wb(tmp_path):
+    # Real LrC 13 run: a processed DNG (CameraProfile 'Embedded') had no Temperature/Tint, only Incremental*.
+    lua = stubbed_runtime(tmp_path)
+    lua.execute("""
+        local current = {IncrementalTemperature = 0, IncrementalTint = 0, WhiteBalance = 'As Shot',
+                         ProcessVersion = '15.4'}
+        local photo = {
+            getRawMetadata = function(_, key) return ({ uuid = 'a', fileFormat = 'DNG' })[key] end,
+            getFormattedMetadata = function() return 'p05.dng' end,
+            getDevelopSettings = function() return current end,
+            applyDevelopSettings = function(_, values) for k, v in pairs(values) do current[k] = v end end,
+        }
+        catalog.getTargetPhoto = function() return photo end
+        catalog.getTargetPhotos = function() return {photo} end
+        catalog.findPhotoByUuid = function(_, id) if id == 'a' then return photo end end
+        catalog.withWriteAccessDo = function(_, _, fn) fn(); return 'executed' end
+        local bridge = require 'Bridge'
+        local result = bridge.dispatch({id = 1, token = 'test-uuidtest-uuid', cmd = 'set_settings',
+            args = {photo_id = 'a', settings = {IncrementalTemperature = 10, Temperature = 5000}}})
+        assert(result.ok, 'set_settings failed')
+        local failed = result.result.failed
+        assert(#failed == 1 and failed[1].key == 'Temperature' and failed[1].reason == 'WRONG_KEY_FAMILY')
+        assert(current.IncrementalTemperature == 10 and current.Temperature == nil)
+    """)
+
+
 def test_non_raw_wb_write_sets_custom_white_balance(tmp_path):
     # Real LrC 13 run: IncrementalTemperature on a TIFF stayed 0 while WhiteBalance was 'As Shot'.
     lua = stubbed_runtime(tmp_path)
