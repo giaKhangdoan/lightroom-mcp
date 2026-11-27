@@ -82,8 +82,8 @@
   {
     "id": "phase-09-clients-docs",
     "title": "Prompt quy trình, README, end-to-end Codex và Gemini",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-27: fake 254 passed/14 skipped/7 xfailed; test_readme 3 passed (42 mã lỗi server+plugin có trong README, TOML/JSON parse được, WORKFLOW ở instructions/prompt/mô tả match_style+compare). E2E Codex (codex-cli 0.171.0, app Codex) trên LrC 13.0.1, 04_crop + mẫu 03: compare → match_style → compare → mask (sky NO_DETECTION → subject) + mask_set → compare → revert 100% slider + mask; Codex mô tả đúng ảnh, không timeout, chỉ hoàn tác sau khi người dùng đồng ý (eval/results.md). Gemini: tuỳ chọn, không kiểm (D4). Chưa làm: cài từ đầu trên venv mới ≤ 15 phút.",
     "user_visible_behavior": "Cài bằng một đoạn config (python.exe tuyệt đối của venv + PYTHONUTF8=1); quy trình FR-12 ở prompt, server instructions và mô tả tool; chạy hết checklist trên Codex và Gemini.",
     "verification_command": "pytest server/tests/test_readme.py -q (mọi mã lỗi có trong README, config parse được, văn bản quy trình + câu confirm=true ở instructions/prompt/mô tả tool) && checklist E2E trên cả hai client ghi trong eval/results.md kèm codex --version, gemini --version",
     "notes": "Covers stories: US3, US7. README: một client một lúc, tắt XMP auto-write, sao lưu catalog, allowlist catalog. Không timeout Gemini tuỳ chỉnh.",

@@ -32,7 +32,23 @@ for old in TEMP.iterdir():
     except OSError:
         pass
 
-server = MCPServer('lightroom-style-match')
+WORKFLOW = """Workflow: compare, then choose brightness (keep or match), then match_style.
+match_style matches white balance and colour grading and applies the reference's crs: XMP settings itself.
+After compare, read hints and inspect the image: tone, saturation, fade and HSL are the AI's job,
+using lr_set_settings. If no_comparable_bins, adjust by eye using compare and lr_set_settings.
+Compare again, decide whether masks or light are needed, use mask_* / add_light, then compare and repeat.
+AI masks use IDs; people masks are UNSUPPORTED. Mention revert_last if the user dislikes the result.
+Call revert_last only when the user asks to undo. If it returns NEEDS_CONFIRM, show the fields to the user.
+Call revert_last(confirm=true) only after the user explicitly agrees."""
+
+server = MCPServer('lightroom-style-match', instructions=WORKFLOW)
+
+
+@server.prompt(description='Style match workflow for Lightroom')
+def style_match_workflow() -> str:
+    return WORKFLOW
+
+
 bridge = Bridge()
 operation_lock = asyncio.Lock()
 pending_render = None
@@ -239,9 +255,11 @@ async def view_current() -> Image | dict:
                 path.unlink(missing_ok=True)
 
 
-@server.tool()
+COMPARE_DOC = 'Compare reference (left) and current photo; hints depend on image content.'
+
+
+@server.tool(description=COMPARE_DOC + '\n\n' + WORKFLOW)
 async def compare(reference_path: str):
-    """Compare reference (left) and current photo; hints depend on image content."""
     if operation_lock.locked() or pending_render is not None:
         return error(BridgeError('BUSY'))
     async with operation_lock:
@@ -261,9 +279,11 @@ async def compare(reference_path: str):
                 path.unlink(missing_ok=True)
 
 
-@server.tool()
+MATCH_DOC = 'Match the selected photo to a reference, retaining a recoverable global-settings session.'
+
+
+@server.tool(description=MATCH_DOC + '\n\n' + WORKFLOW)
 async def match_style(reference_path: str, brightness: str = 'keep', time_budget_s: float = 45) -> dict:
-    """Match the selected photo to a reference, retaining a recoverable global-settings session."""
     global pending_render
     started = time.monotonic()
     if (isinstance(time_budget_s, bool) or not isinstance(time_budget_s, (float, int))
@@ -518,7 +538,8 @@ async def mask_create(kind: str) -> dict:
 
 @server.tool()
 async def mask_set(mask_id: str, params: dict) -> dict:
-    """Set local adjustments on a mask; values outside the allowed range are rejected."""
+    """Set local adjustments on a mask. params keys: Exposure (±4); Contrast, Highlights, Shadows, Temp,
+    Tint, Saturation, Clarity, Dehaze (±100). Values outside the range are rejected, never clamped."""
     if not isinstance(params, dict) or any(k not in LOCAL_PARAMS or not number_in(v, -LOCAL_PARAMS[k][1],
                                                                                LOCAL_PARAMS[k][1])
                                            for k, v in params.items()):

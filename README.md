@@ -1,0 +1,136 @@
+# Style Match cho Lightroom Classic
+
+MCP server hỗ trợ so ảnh và chỉnh màu trong Lightroom Classic 13.0.1 trên Windows.
+
+## Cài đặt và chuẩn bị
+
+1. Dùng catalog thử và bản sao ảnh. Trước lần dùng catalog thật, hãy sao lưu catalog.
+2. Trong Lightroom, mở **File → Plug-in Manager → Add**, chọn `plugin/StyleMatch.lrplugin` và bật plugin.
+   Sau khi cập nhật file plugin, **Disable** rồi **Enable** trong Plug-in Manager, hoặc khởi động lại LR.
+3. Trong **Catalog Settings**, tắt **Automatically write changes into XMP**. Đóng các hộp thoại LR.
+4. Plugin tạo `%APPDATA%\lr-style-mcp\allowed_catalogs.json`; mặc định chỉ cho phép catalog thử
+   `E:\lr-test\StyleMatchTest\StyleMatchTest.lrcat`. Sửa file này thành mảng JSON chứa đường dẫn
+   tuyệt đối của các catalog được phép ghi; dùng `\\` cho mỗi dấu `\` trong JSON. Ví dụ file thực tế
+   chứa mảng `["E:\\Ảnh\\Thu.lrcat"]`, không chứa đối tượng.
+5. Trong PowerShell tại thư mục dự án, tạo môi trường và cài server:
+
+   ```powershell
+   py -3.11 -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -e server
+   ```
+
+6. Calibration một lần với catalog thử: bật GPU, chọn đúng một ảnh, giữ LR ở **Develop** (nhấn D).
+   Tạo chart:
+
+   ```powershell
+   .\.venv\Scripts\python.exe calibration/make_chart.py
+   ```
+
+   Import `calibration/chart.tif` vào catalog thử, rồi chạy:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m lr_style_mcp.calibrate --backend lr --out calibration/gains-pv6.json
+   ```
+
+   Theo lời nhắc, lần lượt chọn chart, một bản sao RAW và một bản sao JPEG cùng Process Version;
+   nhấn D và Enter mỗi lần. Không thao tác LR khi đo; chờ khôi phục xong. Nếu khôi phục lỗi,
+   chọn lại đúng ảnh, nhấn D và Enter. Xem [hướng dẫn calibration](calibration/README.md) để xử lý lỗi.
+   Chạy các lệnh từ thư mục dự án để server tìm được file gains; nếu chạy nơi khác, đặt `LRSM_GAINS`
+   thành đường dẫn tuyệt đối tới file đó trong `env` của client.
+
+## Codex CLI
+
+Thêm cấu hình sau vào `~/.codex/config.toml`, đổi đường dẫn Python theo nơi cài. Giữ các cấu hình khác.
+Thoát và mở lại Codex, sau đó yêu cầu gọi `lr_status` để kiểm tra kết nối và ảnh đã chọn.
+Chỉ chạy **một client MCP** tại một thời điểm. Timeout 120 giây bao gồm ngân sách `match_style`
+(mặc định 45 giây, tối đa 100 giây) và bước hoàn tất.
+Tắt các MCP server Lightroom khác trong config, nếu không model có thể gọi nhầm tool của chúng.
+Nếu Codex không thấy tool `compare`/`match_style`: kiểm tra đã chạy `pip install -e server` (bước 5).
+
+```toml
+[mcp_servers.lightroom]
+command = 'E:\lightroom-mcp\.venv\Scripts\python.exe'
+args = ["-m", "lr_style_mcp"]
+env = { PYTHONUTF8 = "1" }
+startup_timeout_sec = 20
+tool_timeout_sec = 120
+```
+
+Codex CLI 0.171.0 đã nhận và xem trực tiếp ảnh trả về trong thử nghiệm D4. `compare` và
+`view_current` gửi ảnh tới model của nhà cung cấp client; fingerprint và tối ưu chạy cục bộ.
+
+## Sử dụng và giới hạn
+
+- Chọn đúng một ảnh; không thao tác LR trong khi `match_style` chạy. Cắt chữ và UI khỏi ảnh chụp mẫu;
+  ảnh mẫu có cạnh dài dưới 256 px kém tin cậy.
+- Máy khớp WB và Color Grading, có thể áp `crs:` từ XMP. AI xem ảnh và `hints` để chỉnh tông,
+  bão hoà, fade và HSL qua `lr_set_settings`. Nếu không có bin trung tính chung ngay từ đầu,
+  `no_comparable_bins` dừng mà không thay đổi ảnh; AI chỉnh bằng mắt qua `compare` và `lr_set_settings`.
+  Nếu mất bin giữa phiên, các chỉnh WB/Exposure/`crs:` đã áp có thể vẫn còn: kiểm tra kết quả phiên.
+- Vật thể màu nhạt thật có thể bị nhận nhầm là trung tính; ảnh thiếu bề mặt trung tính có thể cho màu sai.
+  Kiểm tra bằng mắt. Nhiều AI mask làm render chậm: 14 mask từng khiến `compare` mất khoảng 34 giây.
+- Mask AI dùng ID; `people` là `UNSUPPORTED`. `add_light` hỗ trợ gradient; toạ độ được chuyển về khung
+  cảm biến gốc, phép chuyển với CropAngle khác 0 chưa được kiểm trên LR thật.
+- Mỗi lần đánh giá tạo một bước History: một phiên `match_style` thường để lại khoảng 25 bước và một
+  snapshot `StyleMatch …`. Hoàn tác mask có thể cần khôi phục snapshot trong **Develop** (nhấn D);
+  kiểm tra `masks_restored` vì kết quả có thể chỉ một phần. Chỉ đồng ý `revert_last(confirm=true)`
+  khi chấp nhận các thay đổi được nêu có thể bị xoá.
+
+## Lỗi và cách xử lý
+
+| Mã | Ý nghĩa | Cách xử lý |
+| --- | --- | --- |
+| `BUSY` | Server đang xử lý hoặc chờ render. | Chờ lệnh trước kết thúc. |
+| `CANCELLED` | Phiên bị huỷ. | Chờ bước hoàn tất rồi kiểm tra ảnh. |
+| `CATALOG_NOT_ALLOWED` | Catalog chưa được phép ghi. | Thêm đường dẫn vào allowed catalogs. |
+| `EXPORT_FAILED` | LR không xuất được ảnh xem trước. | Kiểm tra ảnh gốc, ổ đĩa và hộp thoại LR. |
+| `FINALIZE_TIMEOUT` | Hết thời gian hoàn tất phiên. | Kiểm tra ảnh và trạng thái phiên trước khi thử lại. |
+| `GRADIENT_ROLLBACK_FAILED` | Không xác minh được khôi phục mask. | Kiểm tra mask và snapshot trong Develop. |
+| `GRADIENT_WRITE_FAILED` | Ghi gradient thất bại; đã xác minh khôi phục. | Kiểm tra mask rồi thử lại. |
+| `INTERNAL_ERROR` | Lỗi nội bộ không phân loại. | Xem thông báo chi tiết và log plugin. |
+| `INVALID_ARGUMENT` | Tham số không hợp lệ hoặc ngoài khoảng. | Sửa tham số theo mô tả tool. |
+| `INVALID_CALIBRATION` | File calibration hỏng hoặc sai Process Version. | Chạy lại calibration cho Process Version hiện tại. |
+| `LR_BLOCKED` | LR không phản hồi kịp. | Đóng hộp thoại LR, chờ render và thử lại. |
+| `LR_BUSY` | LR đang bận hoặc client khác kết nối. | Đóng client khác và hộp thoại LR, rồi thử lại. |
+| `LR_NOT_CONNECTED` | Chưa kết nối được plugin. | Mở LR và bật plugin; xem hướng dẫn khởi động bên dưới. |
+| `MASK_DELETE_FAILED` | Mask vẫn còn sau lệnh xoá. | Kiểm tra mask trong LR, thử lại hoặc dùng snapshot. |
+| `MASK_NOT_FOUND` | Không tìm thấy ID mask. | Gọi `mask_list` và dùng ID hiện có. |
+| `MATCH_FAILED` | Quá trình khớp thất bại. | Xem thông báo, kiểm tra ảnh và thử lại. |
+| `MULTIPLE_PHOTOS` | Đang chọn nhiều ảnh. | Chọn đúng một ảnh. |
+| `NEEDS_CONFIRM` | Có thay đổi từ sau phiên. | Xem khác biệt và hỏi người dùng trước khi xác nhận. |
+| `NEEDS_DEVELOP` | Khôi phục snapshot cần Develop. | Nhấn D trong LR rồi thử lại. |
+| `NOT_CALIBRATED` | Chưa có file gains. | Chạy calibration ở trên. |
+| `NOT_OWNED` | Mask cần xoá không do phiên hiện tại tạo. | Chỉ xoá mask do phiên hiện tại tạo. |
+| `NO_DETECTION` | AI không tìm thấy vùng cần tạo mask. | Kiểm tra ảnh và hộp thoại LR, chọn vùng khác. |
+| `NO_PHOTO` | Chưa chọn ảnh. | Chọn đúng một ảnh. |
+| `NO_SESSION` | Không có phiên để hoàn tác. | Chọn lại ảnh có phiên hoặc tạo phiên mới. |
+| `OLD_PROCESS_VERSION` | Process Version quá cũ. | Nâng cấp Process Version trong LR. |
+| `PHOTO_NOT_FOUND` | Không tìm thấy ảnh theo ID. | Chọn lại ảnh trong catalog. |
+| `READBACK_FAILED` | Giá trị mask đọc lại không khớp. | Kiểm tra mask trong LR trước khi thử lại. |
+| `READBACK_TIMEOUT` | Settings mask chưa ổn định kịp. | Chờ LR xử lý, kiểm tra rồi thử lại. |
+| `RECOVERY_WRITE_FAILED` | Không lưu được dữ liệu phục hồi phiên. | Kiểm tra quyền ghi và dung lượng ổ đĩa. |
+| `REF_IS_DIRECTORY` | Đường dẫn mẫu là thư mục. | Chọn file ảnh mẫu. |
+| `REF_NOT_FOUND` | Không tìm thấy ảnh mẫu. | Kiểm tra đường dẫn tuyệt đối. |
+| `REF_NOT_IMAGE` | File mẫu không đọc được như ảnh. | Chọn file ảnh hợp lệ. |
+| `SET_FAILED` | Một hoặc nhiều setting không ghi được. | Xem chi tiết, kiểm tra LR và setting. |
+| `SNAPSHOT_FAILED` | Không tạo hoặc khôi phục được snapshot. | Kiểm tra catalog và Develop rồi thử lại. |
+| `SNAPSHOT_NOT_FOUND` | Không tìm thấy snapshot. | Chọn đúng ảnh và kiểm tra panel Snapshots. |
+| `SOURCE_MISSING` | Thiếu ảnh gốc hoặc preview dùng được. | Kết nối lại ảnh gốc hoặc tạo Smart Preview. |
+| `TARGET_CHANGED` | Ảnh đang chọn đã đổi trong khi ghi. | Chọn lại đúng ảnh và không thao tác LR khi chạy. |
+| `UNAUTHORIZED` | Token kết nối không hợp lệ. | Disable/Enable plugin và khởi động lại client. |
+| `UNKNOWN_COMMAND` | Lệnh bridge không được hỗ trợ. | Kiểm tra phiên bản server và plugin. |
+| `UNKNOWN_KEY` | Key setting không được hỗ trợ. | Dùng key được LR trả về, không ghi trực tiếp mask. |
+| `UNSUPPORTED` | Chức năng hoặc loại mask không hỗ trợ. | Dùng subject, sky hoặc background thay cho people. |
+| `WRITE_TIMEOUT` | Không vào được phiên ghi catalog kịp. | Đóng hộp thoại và kiểm tra LR trước khi thử lại. |
+
+Nếu `LR_NOT_CONNECTED` sau khi mở LR, hoặc log báo `No available Style Match port pair`, vào
+**File → Plug-in Manager → Style Match → Disable**, rồi **Enable**; sau đó thử lại.
+
+## Gemini (chưa kiểm)
+
+Gemini là tuỳ chọn và chưa được kiểm thử. Nếu dùng, cấu hình `~/.gemini/settings.json` với server
+tên `lightroom` (không có `_`), giữ timeout mặc định và đổi đường dẫn Python:
+
+```json
+{"mcpServers": {"lightroom": {"command": "E:\\lightroom-mcp\\.venv\\Scripts\\python.exe", "args": ["-m", "lr_style_mcp"], "env": {"PYTHONUTF8": "1"}}}}
+```

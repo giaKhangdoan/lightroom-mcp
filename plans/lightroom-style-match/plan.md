@@ -303,3 +303,10 @@ Plugin xử lý lệnh theo hàng đợi FIFO và không ngắt được một e
 - Nhiều AI mask làm render chậm (14 mask → `compare` ~34 s). Phase 10/README: cảnh báo hoặc ghi chú.
 - Cặp ảnh mẫu/ảnh test hạn chế: 11 không so được với 01 hay 04 (`no_comparable_bins` ngay lượt đầu, không ghi gì). Phase 10 cần bộ cặp ảnh có vùng trung tính chung.
 - Plugin không tự lắng nghe sau khi mở lại LR ở vài lần (cần Disable/Enable) → README phase 09 ghi rõ.
+
+## Phase 09 – E2E Codex (2026-11-27)
+
+- Checklist chạy hết trên app Codex (codex-cli 0.171.0), revert 100%, Codex không tự xác nhận hoàn tác. Gemini bỏ (D4).
+- Lần đầu Codex không thấy tool: venv chưa `pip install -e server` (test chạy nhờ `pythonpath`) và config còn server Lightroom khác → model gọi nhầm. README đã có bước cài; nên nói rõ "chỉ một server Lightroom trong config".
+- **Việc cho phase 10:** `brightness: match` trên 04_crop + mẫu 03 dừng `no_comparable_bins` ngay sau bước sáng (Exposure +0.65): không khớp WB/grading và không áp `crs:` của mẫu, trong khi `keep` cùng cặp áp được 19 slider. Cùng gốc với ghi chú Step 0b ở phase 07: thứ tự các bước và cách xử lý khi mất bin.
+- Chưa đo: cài mới theo README ≤ 15 phút.
