@@ -152,22 +152,6 @@ return function(commands, h)
         until date.currentTime() - start >= 8
         h.fail('READBACK_TIMEOUT')
     end
-    local function stableMasks(photo, required)
-        local start, last = date.currentTime(), nil
-        repeat
-            local current = h.plain(photo:getDevelopSettings().MaskGroupBasedCorrections or {})
-            local present = {}
-            for _, mask in ipairs(current) do present[mask.CorrectionID] = true end
-            local complete = true
-            for _, maskId in ipairs(required) do
-                if not present[maskId] then complete = false end
-            end
-            if complete and last and h.matches(current, last, 0) then return current end
-            last = current
-            tasks.sleep(0.1)
-        until date.currentTime() - start >= 3
-        h.fail('READBACK_TIMEOUT')
-    end
     function commands.region_render(args, allowed)
         local regions = args.regions or {'subject'}
         if type(regions) ~= 'table' or #regions == 0 or type(args.out_dir) ~= 'string'
@@ -262,25 +246,65 @@ return function(commands, h)
                 end
             end
         end)
-        local cleanupOk, cleanupErr, observed = true, nil, #created == 0
+        local cleanupOk, cleanupErr, observed, finalMasks = true, nil, #created == 0, nil
         if entered and (reference or #created > 0) and (reference or not ok or not args.keep_masks) then
             cleanupOk, cleanupErr = tasks.pcall(function()
-                local _, photo = h.findPhoto(args.photo_id, false)
-                local current = stableMasks(photo, created)
+                local _, photo = h.findPhoto(args.photo_id, true)
                 observed = true
-                local remaining = {}
-                if not reference then
-                    local remove = {}
-                    for _, maskId in ipairs(created) do remove[maskId] = true end
-                    for _, mask in ipairs(current) do
-                        if not remove[mask.CorrectionID] then remaining[#remaining + 1] = h.plain(mask) end
+                local remove = {}
+                for _, maskId in ipairs(created) do remove[maskId] = true end
+                local function delete(maskId)
+                    local deleted = tasks.pcall(commands.mask_delete,
+                        {photo_id = args.photo_id, mask_id = maskId}, allowed)
+                    if not deleted then
+                        h.findPhoto(args.photo_id, true)
+                        local remaining = {}
+                        for _, mask in ipairs(photo:getDevelopSettings().MaskGroupBasedCorrections or {}) do
+                            if mask.CorrectionID ~= maskId then remaining[#remaining + 1] = h.plain(mask) end
+                        end
+                        commands.masks_write({photo_id = args.photo_id, replace = remaining}, allowed, true)
                     end
                 end
                 timed('cleanup', function()
-                    commands.masks_write({photo_id = args.photo_id, replace = remaining}, allowed, true)
+                    if reference then
+                        commands.masks_write({photo_id = args.photo_id, replace = {}}, allowed, true)
+                    else
+                        for _, maskId in ipairs(created) do delete(maskId) end
+                    end
+                    local start, absentSince, retries = date.currentTime(), nil, {}
+                    repeat
+                        finalMasks = h.plain(photo:getDevelopSettings().MaskGroupBasedCorrections or {})
+                        local unwanted = {}
+                        for _, mask in ipairs(finalMasks) do
+                            if reference or remove[mask.CorrectionID] then
+                                unwanted[#unwanted + 1] = mask.CorrectionID
+                            end
+                        end
+                        if #unwanted == 0 then
+                            absentSince = absentSince or date.currentTime()
+                            if date.currentTime() - absentSince >= 3 then return end
+                        else
+                            absentSince = nil
+                            for _, maskId in ipairs(unwanted) do
+                                local key = reference and 'reference' or maskId
+                                if (retries[key] or 0) < (reference and 1 or 2) then
+                                    delete(maskId)
+                                    if not reference then retries[key] = (retries[key] or 0) + 1 end
+                                end
+                            end
+                            if reference then retries.reference = 1 end
+                        end
+                        tasks.sleep(0.1)
+                    until date.currentTime() - start >= 8
+                    finalMasks = h.plain(photo:getDevelopSettings().MaskGroupBasedCorrections or {})
+                    if reference then h.fail('REF_RESTORE_FAILED') end
+                    local present = false
+                    for _, mask in ipairs(finalMasks) do
+                        if remove[mask.CorrectionID] then present = true end
+                    end
+                    if not present then observed = false end
+                    h.fail('MASK_DELETE_FAILED')
                 end)
-                local actual = stableMasks(photo, {})
-                if reference and #actual > 0 then h.fail('REF_RESTORE_FAILED') end
             end)
         end
         local originalCode = type(err) == 'table' and err.code or nil
@@ -311,15 +335,9 @@ return function(commands, h)
             if type(err) ~= 'table' then err = {code = 'INTERNAL_ERROR', message = tostring(err or cleanupErr)} end
             if not reference then
                 local remaining, present = json.array(), {}
-                local readOk, masks = tasks.pcall(function()
-                    local _, photo = h.findPhoto(args.photo_id, false)
-                    return stableMasks(photo, {})
-                end)
-                readOk = readOk and observed
+                local readOk, masks = observed and finalMasks ~= nil, finalMasks or {}
                 if readOk then
-                    for _, mask in ipairs(masks) do
-                        present[mask.CorrectionID] = true
-                    end
+                    for _, mask in ipairs(masks) do present[mask.CorrectionID] = true end
                 end
                 for _, maskId in ipairs(created) do
                     if not readOk or present[maskId] then remaining[#remaining + 1] = maskId end

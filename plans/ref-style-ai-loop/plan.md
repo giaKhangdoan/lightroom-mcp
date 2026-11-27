@@ -221,3 +221,7 @@ Các điểm lệch spec / quyết định mở, hỏi cùng lúc với quyết 
 - **Quyết định 4 (phase 19 bản nháp tự động): P1 — làm ngay.**
 - **Các mốc thời gian lệch spec được duyệt:** vòng 0 ~45 s với ảnh mẫu mới, ~25 s khi đã cache; các vòng sau ≤ 15 s; tổng ≤ 10 phút/ảnh.
 - **Thứ tự bắt đầu:** phase 11 (spike LR thật, người dùng chạy) song song với phase 12–13 (không cần LR).
+
+## Quyết định phase 16 – thời gian render vùng (người dùng, 2026-11-28)
+
+Đo trên LrC 13.0.1 (plugin 0.5.7): ảnh mẫu chỉ Subject 10,6–14,0 s (9/10 lượt), lượt đầu khi AI mask khởi động lạnh 16,8 s; Subject+Sky 21–25 s; ảnh người dùng 7,9 s. Người dùng: "không nhất thiết là ép 15 giây". Ngưỡng test: ảnh mẫu ≤ 15 s cho lượt đã khởi động, ≤ 20 s cho lượt đầu; ảnh người dùng giữ ≤ 10 s. Ảnh mẫu chỉ render vùng một lần (cache theo hash).

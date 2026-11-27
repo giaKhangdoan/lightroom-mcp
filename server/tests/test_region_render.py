@@ -11,6 +11,8 @@ from lr_style_mcp import server as app
 from lr_style_mcp.bridge import Bridge, BridgeError
 
 REFERENCE_TARGET_SECONDS = 15
+# User decision 2026-11-28: the first (cold AI mask) run per reference may take up to 20 s.
+REFERENCE_COLD_TARGET_SECONDS = 20
 USER_TARGET_SECONDS = 10
 
 
@@ -95,8 +97,12 @@ def test_real_reference_regions(monkeypatch):
                                       regions=['subject'], refs_dir=str(app.refs.refs_dir()),
                                       out_dir=str(app.TEMP), fail_after='mask', timeout=60)
             assert (await app.bridge.call('get_selected_photo'))['photo_id'] == user['photo_id']
+            await asyncio.sleep(4)
+            assert not (await app.bridge.call('get_settings', photo_id=ref)).get('MaskGroupBasedCorrections')
         await app.bridge.close()
-        assert all(seconds <= REFERENCE_TARGET_SECONDS for _, seconds, _ in measurements), measurements
+        firsts = {name: i for i, (name, _, _) in reversed(list(enumerate(measurements)))}
+        assert all(seconds <= (REFERENCE_COLD_TARGET_SECONDS if firsts[name] == i else REFERENCE_TARGET_SECONDS)
+                   for i, (name, seconds, _) in enumerate(measurements)), measurements
     run(check())
 
 
@@ -110,6 +116,7 @@ def test_real_user_regions():
         info = await app.bridge.call('ping')
         path, data = await app.mask_session(photo, info['catalog_path'])
         kept = None
+        created = set()
         try:
             start = time.monotonic()
             result = await app.render_regions(user, user, ['subject'], True)
@@ -117,6 +124,7 @@ def test_real_user_regions():
             print('user seconds:', elapsed, 'timings_ms:', result['timings_ms'], flush=True)
             kept = result['mask_ids']['subject']
             assert kept
+            created.add(kept)
             data.setdefault('tool_masks', []).append(kept)
             data['masks_touched'] = True
             data['last_written_settings'] = await app.bridge.call('get_settings', photo_id=user)
@@ -131,14 +139,22 @@ def test_real_user_regions():
                                           regions=['subject'], refs_dir=str(app.refs.refs_dir()),
                                           out_dir=str(app.TEMP), keep_masks=True, fail_after=step)
                 assert exc.value.code == 'INJECTED_FAILURE'
-                assert exc.value.as_dict()['remaining_mask_ids'] == []
-                assert correction(await app.bridge.call('get_settings', photo_id=user)) is not None
+                detail = exc.value.as_dict()
+                created.update(detail['created_mask_ids'])
+                assert detail['remaining_mask_ids'] == []
+                await asyncio.sleep(4)
+                settings = await app.bridge.call('get_settings', photo_id=user)
+                ids = {m['CorrectionID'] for m in settings.get('MaskGroupBasedCorrections', [])}
+                assert ids == {kept}
             assert elapsed <= USER_TARGET_SECONDS, (elapsed, result['timings_ms'])
         finally:
             if kept:
                 deleted = await app.mask_delete(kept)
                 print('Deleted kept mask:', kept, deleted, flush=True)
                 assert deleted.get('deleted') == kept
+                await asyncio.sleep(4)
+                settings = await app.bridge.call('get_settings', photo_id=user)
+                assert not created & {m['CorrectionID'] for m in settings.get('MaskGroupBasedCorrections', [])}
             await app.bridge.close()
     run(check())
 

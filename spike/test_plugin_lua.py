@@ -643,7 +643,7 @@ def test_mask_readback_tolerance_and_failed_delete(tmp_path):
 def test_plugin_manifest_version():
     lua = runtime()
     info = lua.execute((PLUGIN / 'Info.lua').read_text(encoding='utf-8'))
-    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 7)
+    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 8)
 
 
 def test_local_probe_restores_after_controller_error(tmp_path):
@@ -960,12 +960,13 @@ def test_region_render_lua_cleanup_and_commit(tmp_path):
         catalog.getActiveSources = function() return {'original'} end
         catalog.setActiveSources = function() end
         catalog.setSelectedPhotos = function(_, photo) target = photo == user and 'user' or 'ref' end
-        local writes, late, failWrite, delay = 0, nil, false, 2
+        local writes, late, failWrite, delay, pending, recommits = 0, nil, false, 2, false, 0
+        local controllerPresent = false
         local read = user.getDevelopSettings
         local function delayed()
             if late and modules.LrDate.currentTime() >= late then
                 settings.MaskGroupBasedCorrections = {{CorrectionID = 'new', LocalExposure2012 = 0}}
-                late = nil
+                controllerPresent, late = true, nil
             end
             return read()
         end
@@ -973,6 +974,7 @@ def test_region_render_lua_cleanup_and_commit(tmp_path):
         local commands = {ensureDevelop = function() end,
             render_preview = function() return {path = 'render.jpg'} end,
             mask_create = function()
+                pending, controllerPresent = true, true
                 if late then late = modules.LrDate.currentTime() + delay
                 else settings.MaskGroupBasedCorrections = {{CorrectionID = 'new', LocalExposure2012 = 0}} end
                 return {mask_id = 'new'}
@@ -986,6 +988,7 @@ def test_region_render_lua_cleanup_and_commit(tmp_path):
                 if failWrite then error({code = 'WRITE_FAILED'}) end
                 assert(cleanup)
                 settings.MaskGroupBasedCorrections = args.replace
+                if pending then late = modules.LrDate.currentTime() + 2 end
             end}
         local function same(a, b)
             if type(a) ~= type(b) then return false end
@@ -1002,11 +1005,31 @@ def test_region_render_lua_cleanup_and_commit(tmp_path):
                 if selected and photo ~= target then error({code = 'TARGET_CHANGED'}) end
                 return catalog, photo == 'ref' and ref or user
             end, plain = copy, matches = same, fail = function(code) error({code = code}) end}
+        modules.LrDevelopController = {
+            getAllMasks = function()
+                delayed()
+                return controllerPresent and {{ID = 'new'}} or {}
+            end,
+            selectTool = function(tool) assert(tool == 'masking') end,
+            selectMask = function(maskId) assert(maskId == 'new') end,
+            deleteMask = function()
+                if failWrite then error({code = 'DELETE_FAILED'}) end
+                settings.MaskGroupBasedCorrections = {}
+                pending, late, controllerPresent = false, nil, false
+                if recommits > 0 then
+                    recommits = recommits - 1
+                    late = modules.LrDate.currentTime() + 0.5
+                end
+            end,
+        }
+        local create, set, write = commands.mask_create, commands.mask_set, commands.masks_write
+        require('Masks')(commands, h)
+        commands.mask_create, commands.mask_set, commands.masks_write = create, set, write
         require('Refs')(commands, h)
         local args = {photo_id = 'ref', user_photo_id = 'user', refs_dir = 'refs', out_dir = 'out',
             regions = {'subject'}, fail_after = 'render'}
         local ok, err = pcall(commands.region_render, args, function() return true end)
-        assert(not ok and err.code == 'INJECTED_FAILURE' and writes == 1)
+        assert(not ok and err.code == 'INJECTED_FAILURE' and writes == 1 and not pending)
         assert(target == 'user' and #settings.MaskGroupBasedCorrections == 0)
         args.photo_id, args.keep_masks, args.fail_after = 'user', true, nil
         local result = commands.region_render(args, function() return true end)
@@ -1017,17 +1040,26 @@ def test_region_render_lua_cleanup_and_commit(tmp_path):
         assert(not ok and #err.created_mask_ids == 1 and #err.remaining_mask_ids == 0)
         for _, photo in ipairs({'ref', 'user'}) do
             settings.MaskGroupBasedCorrections = {}
-            args.photo_id, args.fail_after, late = photo, 'mask', 1
+            args.photo_id, args.fail_after, late = photo, 'mask', modules.LrDate.currentTime() + 100
             ok, err = pcall(commands.region_render, args, function() return true end)
             assert(not ok and err.code == 'INJECTED_FAILURE')
             assert(not late and #settings.MaskGroupBasedCorrections == 0)
             if photo == 'user' then assert(#err.remaining_mask_ids == 0) end
         end
+        for _, count in ipairs({1, 3}) do
+            settings.MaskGroupBasedCorrections = {}
+            args.photo_id, args.fail_after, recommits = 'user', 'mask', count
+            ok, err = pcall(commands.region_render, args, function() return true end)
+            assert(not ok and err.code == 'INJECTED_FAILURE')
+            assert(#err.remaining_mask_ids == (count == 1 and 0 or 1))
+            assert(#settings.MaskGroupBasedCorrections == (count == 1 and 0 or 1))
+        end
         settings.MaskGroupBasedCorrections = {}
-        args.photo_id, args.fail_after, late, delay = 'user', 'mask', 1, 4
+        args.photo_id, args.fail_after, late, delay = 'user', 'mask', modules.LrDate.currentTime() + 100, 4
         ok, err = pcall(commands.region_render, args, function() return true end)
-        assert(not ok and err.code == 'INJECTED_FAILURE' and #err.remaining_mask_ids == 1)
-        late = nil
+        assert(not ok and err.code == 'INJECTED_FAILURE' and #err.remaining_mask_ids == 0)
+        assert(not late and #settings.MaskGroupBasedCorrections == 0)
+        late, pending = nil, false
         local before = writes
         args.photo_id, args.fail_after = 'user', 'select'
         ok, err = pcall(commands.region_render, args, function() return true end)
