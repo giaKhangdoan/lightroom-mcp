@@ -19,6 +19,8 @@ from lr_style_mcp.bridge import Bridge, BridgeError
 from lr_style_mcp.imaging import _as_srgb, srgb_to_lab
 
 EVAL = ROOT / 'eval'
+sys.path.insert(0, str(EVAL))
+import make_refs
 
 
 def read(path):
@@ -178,6 +180,53 @@ def rgb_image(path):
 
 
 
+def delta_e2000(lab1, lab2):
+    l1, a1, b1 = np.moveaxis(np.asarray(lab1, dtype=float), -1, 0)
+    l2, a2, b2 = np.moveaxis(np.asarray(lab2, dtype=float), -1, 0)
+    c1, c2 = np.hypot(a1, b1), np.hypot(a2, b2)
+    cb = (c1 + c2) / 2
+    g = 0.5 * (1 - np.sqrt(cb**7 / (cb**7 + 25**7)))
+    ap1, ap2 = (1 + g) * a1, (1 + g) * a2
+    cp1, cp2 = np.hypot(ap1, b1), np.hypot(ap2, b2)
+    h1, h2 = np.degrees(np.arctan2(b1, ap1)) % 360, np.degrees(np.arctan2(b2, ap2)) % 360
+    dh = h2 - h1
+    dh = np.where(cp1 * cp2 == 0, 0, np.where(dh > 180, dh - 360, np.where(dh < -180, dh + 360, dh)))
+    dl, dc = l2 - l1, cp2 - cp1
+    d_h = 2 * np.sqrt(cp1 * cp2) * np.sin(np.radians(dh / 2))
+    lb, cb = (l1 + l2) / 2, (cp1 + cp2) / 2
+    hb = np.where(cp1 * cp2 == 0, h1 + h2,
+                  np.where(abs(h1 - h2) <= 180, (h1 + h2) / 2,
+                           np.where(h1 + h2 < 360, (h1 + h2 + 360) / 2, (h1 + h2 - 360) / 2)))
+    t = (1 - 0.17 * np.cos(np.radians(hb - 30)) + 0.24 * np.cos(np.radians(2 * hb)) +
+         0.32 * np.cos(np.radians(3 * hb + 6)) - 0.20 * np.cos(np.radians(4 * hb - 63)))
+    sl = 1 + 0.015 * (lb - 50)**2 / np.sqrt(20 + (lb - 50)**2)
+    sc, sh = 1 + 0.045 * cb, 1 + 0.015 * cb * t
+    rt = -2 * np.sqrt(cb**7 / (cb**7 + 25**7)) * np.sin(np.radians(60 * np.exp(-((hb - 275) / 25)**2)))
+    x, y, z = dl / sl, dc / sc, d_h / sh
+    return np.sqrt(x*x + y*y + z*z + rt*y*z)
+
+
+def ideal(pair, before_jpg):
+    name = Path(pair['reference']).stem
+    if not name.startswith('mau_') or name[4:] not in make_refs.LOOKS:
+        raise ValueError(f'unknown reference look: {name}')
+    image = np.asarray(rgb_image(before_jpg), dtype=np.float64) / 255
+    return make_refs.look(image, **make_refs.LOOKS[name[4:]][1])
+
+
+def ideal_delta(pair, before_jpg, result_jpg):
+    before, result = rgb_image(before_jpg), rgb_image(result_jpg)
+    if result.size != before.size:
+        if any(abs(a - b) > 1 for a, b in zip(before.size, result.size)):
+            raise ValueError('before and result image sizes differ by more than one pixel')
+        result = result.resize(before.size, Image.Resampling.LANCZOS)
+    answer = srgb_to_lab(ideal(pair, before_jpg))
+    first = float(np.mean(delta_e2000(srgb_to_lab(np.asarray(before) / 255), answer)))
+    last = float(np.mean(delta_e2000(srgb_to_lab(np.asarray(result) / 255), answer)))
+    reduction = 100 * (first - last) / first if first > 1e-12 else 0.0
+    return first, last, reduction
+
+
 def roi_b(path, box):
     image = rgb_image(path)
     w, h = image.size
@@ -209,8 +258,8 @@ def report_distance(value):
 def summary(pairs, root=EVAL):
     scores, key = read(root / 'scores.json'), read(root / 'blind-key.json')
     selected = score_pairs(pairs)
-    rows, reductions, elapsed, sliders, bounds, revert = [], [], [], [], [], []
-    descriptions, reduction_values = [], []
+    rows, elapsed, sliders, bounds, revert = [], [], [], [], []
+    descriptions, ideal_reductions, missing = [], [], []
     verdicts = {'old': [], 'new': []}
     pair_verdicts = {}
     for name, entry in key.items():
@@ -231,7 +280,14 @@ def summary(pairs, root=EVAL):
         before, after = report_distance(report['before']), report_distance(report['after'])
         reduction = 100 * (before - after) / before if before > 0 else 0
         reduction_text = f'{reduction:.1f}%' if before > 0 else 'n/a'
-        reduction_values.append(reduction if before > 0 else None)
+        paths = [root / 'out' / f'{ident}-{kind}.jpg' for kind in ('before', 'new')]
+        if all(path.is_file() for path in paths):
+            ideal_before, ideal_after, ideal_reduction = ideal_delta(pair, *paths)
+            ideal_reductions.append(ideal_reduction)
+            ideal_text = f'{ideal_before:.3f} | {ideal_after:.3f} | {ideal_reduction:.1f}%'
+        else:
+            missing.append(ident)
+            ideal_text = 'missing | missing | missing'
         count, hits, seconds = len(report['changed']), report['bounds_hit'], report['elapsed']
         rv = scores['revert'].get(ident)
         description, right = scores['descriptions'].get(ident), scores['us3'].get(ident)
@@ -239,37 +295,47 @@ def summary(pairs, root=EVAL):
                 or not isinstance(description, str) or description == 'TODO'):
             raise ValueError(f'{ident}: fill us3, revert and descriptions in scores.json')
         descriptions.extend([f'### {ident}', '', description, ''])
-        us3.append(right); revert.append(rv); reductions.append(reduction); elapsed.append(seconds)
+        us3.append(right); revert.append(rv); elapsed.append(seconds)
         sliders.append(count); bounds.append(len(hits))
         rows.append(f'| {ident} | {seconds:.2f} | {before:.3f} | {after:.3f} | {reduction_text} | '
-                    f'{count} | {", ".join(hits) or "-"} | {rv} | {right} | '
+                    f'{ideal_text} | {count} | {", ".join(hits) or "-"} | {rv} | {right} | '
                     f'{pair_verdicts[(ident, "old")]} | {pair_verdicts[(ident, "new")]} | '
                     f'{description.replace(chr(10), " ").replace("|", "/")} |')
 
     special = []
     for pair in selected:
         ident = pair['id']
-        if 'nang_vang' in pair['tags']:
+        if 'nang_vang' in pair['tags'] and (root / 'out' / f'{ident}-new.jpg').is_file():
             ref = roi_b(reference_path(pair), pair['neutral_roi']['reference'])
             result = roi_b(root / 'out' / f'{ident}-new.jpg', pair['neutral_roi']['photo'])
             special.append((f'{ident} b* reference {ref:.2f}, result {result:.2f}, Δ {result-ref:.2f}',
                             abs(result-ref) <= 3))
-        if 'tuyet_rung' in pair['tags']:
+        elif 'nang_vang' in pair['tags']:
+            special.append((f'{ident} b* unavailable: missing new capture', False))
+        if 'tuyet_rung' in pair['tags'] and all(
+                (root / 'out' / f'{ident}-{kind}.jpg').is_file() for kind in ('before', 'new')):
             before = median_l(root / 'out' / f'{ident}-before.jpg')
             after = median_l(root / 'out' / f'{ident}-new.jpg')
             special.append((f'{ident} median L before {before:.2f}, after {after:.2f}, Δ {after-before:.2f}',
                             abs(after-before) <= 5))
+        elif 'tuyet_rung' in pair['tags']:
+            special.append((f'{ident} median L unavailable: missing before/new capture', False))
     old, new = sum(verdicts['old']), sum(verdicts['new'])
     criteria = [(f'Old blind pass rate: {old}/5', True), (f'US3: {sum(us3)}/5', sum(us3) >= 4),
                 (f'New blind: {new}/5 and > old', new >= 4 and new > old)] + special + [
                 ('≤25 sliders and zero bounds, 5/5', max(sliders) <= 25 and not any(bounds)),
-                (f'Mean reduction {np.mean(reductions):.1f}% ≥60%',
-                 np.mean(reductions) >= 60 and all(value is not None for value in reduction_values)),
+                ((f'Mean ideal-ΔE reduction {np.mean(ideal_reductions):.1f}%, positive '
+                  f'{sum(v > 0 for v in ideal_reductions)}/5' if len(ideal_reductions) == 5
+                  else f'Mean ideal-ΔE reduction unavailable; missing captures: {", ".join(missing)}'),
+                 len(ideal_reductions) == 5 and np.mean(ideal_reductions) >= 30 and
+                 sum(v > 0 for v in ideal_reductions) >= 4),
                 ('≤45 seconds, 5/5', max(elapsed) <= 45), ('Revert 100%, 5/5', all(revert))]
     text = ['<!-- phase10-summary:start -->', '', 'Codex only; Gemini is not used (D4).', '',
-            '| Pair | Seconds | Distance before | Distance after | Reduction | Sliders | Bounds | Revert | '
+            '| Pair | Seconds | Distance before | Distance after | Reduction | Ideal ΔE before | Ideal ΔE after | '
+            'Ideal reduction | Sliders | Bounds | Revert | '
             'US3 | Old | New | AI description |',
-            '| --- | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | --- | --- | --- |', *rows, '',
+            '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | --- | --- | --- |',
+            *rows, '',
             '| Criterion | Result |', '| --- | --- |']
     text += [f'| {label} | {"PASS" if passed else "FAIL"} |' for label, passed in criteria]
     text += ['', '### Compare descriptions', '', *descriptions, '<!-- phase10-summary:end -->', '']

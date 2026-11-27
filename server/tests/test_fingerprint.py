@@ -361,5 +361,17 @@ def test_analyze_unchanged_from_phase07_baseline():
             assert a == b
     for name, linear in make_scenes(seed=17, include_real=False).items():
         srgb = np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055)
-        compare(report(analyze(ImageData(srgb, False, (), (512, 512)))), expected[name])
+        actual = report(analyze(ImageData(srgb, False, (), (512, 512))))
+        for key in ('skin_share', 'skin_hue', 'skin_chroma'):
+            actual.pop(key)
+        compare(actual, expected[name])
 
+def test_skin_statistics_synthetic_patches():
+    from lr_style_mcp.fingerprint import analyze
+    skin = np.tile(np.array([0.65, 0.45, 0.35]), (40, 40, 1))
+    other = np.tile(np.array([0.2, 0.3, 0.7]), (40, 40, 1))
+    mixed = analyze(np.concatenate([skin, other], axis=1))
+    assert mixed.skin_share == pytest.approx(0.5)
+    assert 20 <= mixed.skin_hue <= 80 and 8 <= mixed.skin_chroma <= 45
+    absent = analyze(other)
+    assert absent.skin_share == 0 and absent.skin_hue is None and absent.skin_chroma is None

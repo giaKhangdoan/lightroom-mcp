@@ -310,3 +310,10 @@ Plugin xử lý lệnh theo hàng đợi FIFO và không ngắt được một e
 - Lần đầu Codex không thấy tool: venv chưa `pip install -e server` (test chạy nhờ `pythonpath`) và config còn server Lightroom khác → model gọi nhầm. README đã có bước cài; nên nói rõ "chỉ một server Lightroom trong config".
 - **Việc cho phase 10:** `brightness: match` trên 04_crop + mẫu 03 dừng `no_comparable_bins` ngay sau bước sáng (Exposure +0.65): không khớp WB/grading và không áp `crs:` của mẫu, trong khi `keep` cùng cặp áp được 19 slider. Cùng gốc với ghi chú Step 0b ở phase 07: thứ tự các bước và cách xử lý khi mất bin.
 - Chưa đo: cài mới theo README ≤ 15 phút.
+
+## Quyết định phase 10 – thước đo và thuật toán tương đối (người dùng, 2026-11-27)
+
+Bối cảnh: chạy gốc trên 5 cặp tune, khoảng cách tint giảm trung bình 18%. Đo "ảnh đáp án" (áp đúng look của `eval/make_refs.py` lên ảnh của người dùng) cho thấy khoảng cách tint tuyệt đối bị nội dung cảnh chi phối: 4/9 cặp có đáp án còn xa ảnh mẫu hơn ảnh gốc; tool kéo quá tay (cặp 04 bão hoà 40). Nghiên cứu `research_notes/` (Van Hurkman, Albers, Gurney, Edwards/Livingstone) cùng kết luận: chép *quan hệ* màu theo vùng, không chép màu tuyệt đối; tách màu ánh sáng khỏi phong cách; bảo vệ da.
+
+1. **Thay tiêu chí "Hội tụ: giảm ≥ 60%"** bằng: ΔE2000 trung bình theo pixel giữa ảnh LR xuất (1024) và **ảnh đáp án** (look của cặp áp lên ảnh `before` do LR xuất) giảm **≥ 30% trung bình trên 5 cặp score, và giảm trên ≥ 4/5 cặp**. Chốt trước khi tinh chỉnh và trước khi chạy cặp score. Đáp án chỉ dùng để chấm, tool không thấy.
+2. **Thuật toán (trước khi chấm score, chỉnh trên tune):** khớp tint *tương đối* (bỏ màu trung tính chung của mỗi ảnh, chép độ lệch giữa các vùng) với một hệ số chép màu chung `global_tint_weight` (1 = như cũ); thêm phạt bảo vệ da. Phân loại ánh sáng để chặn hiệu ứng ánh sáng: để sau (cần bộ phân loại).

@@ -4,7 +4,6 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
-Image.MAX_IMAGE_PIXELS = None
 SRC = Path('D:/ảnh chỉnh')
 OUT = Path('E:/lr-test/eval/mau')
 
@@ -56,6 +55,7 @@ LOOKS = {   # name: (source photo, look kwargs)
 }
 
 if __name__ == '__main__':
+    Image.MAX_IMAGE_PIXELS = None
     OUT.mkdir(parents=True, exist_ok=True)
     for name, (src, kwargs) in LOOKS.items():
         im = Image.open(SRC / src)

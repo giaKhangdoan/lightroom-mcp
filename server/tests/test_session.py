@@ -577,3 +577,16 @@ def test_growing_render_delays_respect_internal_deadline(backend, monkeypatch, t
         assert all(end <= deadline[0] for _, end in backend.render_times)
         await app.bridge.close()
     asyncio.run(run())
+
+
+def test_invalid_match_params_before_session(backend, monkeypatch, tmp_path):
+    import asyncio
+    app, ref = setup_match(backend, monkeypatch, tmp_path)
+    async def run():
+        for raw in ('{"invalid": 1}', '{"skin_weight": ' + '9' * 400 + '}'):
+            monkeypatch.setenv('LRSM_MATCH_PARAMS', raw)
+            result = await app.match_style(str(ref))
+            assert result['error']['code'] == 'INVALID_ARGUMENT'
+            assert not backend.commands
+        await app.bridge.close()
+    asyncio.run(run())

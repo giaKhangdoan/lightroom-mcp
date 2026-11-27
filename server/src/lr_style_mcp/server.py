@@ -20,7 +20,7 @@ from PIL import Image as PILImage, ImageOps
 from .bridge import Bridge, BridgeError
 from .fingerprint import analyze, hints
 from .imaging import compose_side_by_side, load_image, read_crs_xmp
-from .match import match, load_gains
+from .match import match, load_gains, match_params
 from . import session
 
 TEMP = Path(tempfile.gettempdir()) / 'lr-style-mcp'
@@ -293,6 +293,10 @@ async def match_style(reference_path: str, brightness: str = 'keep', time_budget
         return error(BridgeError('BUSY'))
     async with operation_lock:
         try:
+            try:
+                match_params()
+            except ValueError as exc:
+                raise BridgeError('INVALID_ARGUMENT', str(exc)) from exc
             info = await bridge.call('ping', timeout=time_budget_s)
             photo = await bridge.call('get_selected_photo', timeout=max(0, started + time_budget_s - time.monotonic()))
             if photo.get('process_version') not in bridge.keys['process_versions_accepted']:

@@ -15,6 +15,46 @@ from .bridge import BridgeError
 from .fingerprint import DEFAULT_WEIGHTS, L_BINS, TINT_EDGE_WEIGHT_FACTOR, hints, residuals
 
 
+MATCH_PARAMS = {"global_tint_weight": 1.0, "skin_min_share": 0.02,
+                "skin_weight": 1.0, "skin_tolerance_deg": 4.0}
+
+
+def match_params():
+    # LRSM_MATCH_PARAMS is for eval/tuning only.
+    overrides = json.loads(os.environ.get("LRSM_MATCH_PARAMS", "{}"))
+    if not isinstance(overrides, dict) or overrides.keys() - MATCH_PARAMS.keys():
+        raise ValueError("LRSM_MATCH_PARAMS must be an object with known keys")
+    for key, value in overrides.items():
+        try:
+            valid = not isinstance(value, bool) and isinstance(value, (int, float)) and np.isfinite(float(value))
+        except OverflowError:
+            valid = False
+        if not valid:
+            raise ValueError(f"invalid LRSM_MATCH_PARAMS value for {key}")
+        if value < 0 or (key in ("global_tint_weight", "skin_min_share") and value > 1):
+            raise ValueError(f"out of range LRSM_MATCH_PARAMS value for {key}")
+    return {**MATCH_PARAMS, **overrides}
+
+
+def relative_tint(delta, weights, global_weight):
+    weights = np.asarray(weights, dtype=float)
+    if not np.any(weights > 0):
+        return delta.copy()
+    global_delta = np.average(delta, axis=0, weights=weights)
+    return delta - (1 - global_weight) * global_delta
+
+
+def tint_delta(ref, cur, mask, global_weight):
+    delta = ref.tint - cur.tint
+    ref_weights = ref.tint_confidence * mask
+    cur_weights = cur.tint_confidence * mask
+    if not np.any(ref_weights) or not np.any(cur_weights):
+        return delta
+    global_delta = (np.average(ref.tint, axis=0, weights=ref_weights) -
+                    np.average(cur.tint, axis=0, weights=cur_weights))
+    return delta - (1 - global_weight) * global_delta
+
+
 def load_gains(process_version=None):
     override = os.environ.get("LRSM_GAINS")
     candidates = [Path.cwd(), *Path(__file__).resolve().parents]
@@ -68,6 +108,7 @@ def _barrier(key, number, item, start=None):
 def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind, t_eval,
           crs=None, noise=None, now=time.monotonic, on_eval=None, threshold=1.25, on_best=None):
     """Return the best settings and report. Three non-improving evaluations stop after probing."""
+    params = match_params()
     if brightness not in ("keep", "match") or kind not in ("raw", "jpeg", "non-raw"):
         raise ValueError("invalid brightness or kind")
     if t_eval <= 0:
@@ -86,6 +127,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
     stop = "time_budget"
     best = None
     initial_fp = None
+    skin_on = False
     initial_l = None
     probing = True
     applying_0b = False
@@ -128,13 +170,19 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
         mask = ref_fp.tint_valid & (ref_fp.tint_confidence > 0)
         if initial_fp is not None:
             mask = mask & initial_fp.tint_valid & (initial_fp.tint_confidence > 0)
-        measured = residuals(ref_fp, replace(fp, tint_valid=mask), brightness=brightness)
+        comparable = mask & fp.tint_valid & (fp.tint_confidence > 0)
+        adjusted = fp.tint if params["global_tint_weight"] == 1 else (
+            ref_fp.tint - tint_delta(ref_fp, fp, comparable, params["global_tint_weight"]))
+        measured = residuals(ref_fp, replace(fp, tint=adjusted, tint_valid=mask), brightness=brightness)
         ref_weight = np.sqrt(np.clip(ref_fp.tint_confidence, 0, 1))
         tint_result = measured[:12].reshape(6, 2) * ref_weight[:, None]
         fallback = np.zeros((6, 2))
         blend = np.zeros(6)
         if initial_fp is not None:
-            original = residuals(ref_fp, replace(initial_fp, tint_valid=mask), brightness=brightness)[:12]
+            original_tint = initial_fp.tint if params["global_tint_weight"] == 1 else (
+                ref_fp.tint - tint_delta(ref_fp, initial_fp, mask, params["global_tint_weight"]))
+            original = residuals(ref_fp, replace(initial_fp, tint=original_tint,
+                                                  tint_valid=mask), brightness=brightness)[:12]
             base = original.reshape(6, 2) * ref_weight[:, None]
             blend = 1 - np.clip(fp.tint_confidence, 0, 1)
             support = np.clip(fp.neutral_support / np.maximum(initial_fp.neutral_support, 1), 0, 1)
@@ -148,6 +196,19 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
             result = np.append(result, 2 * (fp.median_l - initial_l))
         return result
 
+    def skin_penalty(fp):
+        if not skin_on or initial_fp.skin_hue is None:
+            return 0.0
+        target = np.clip(initial_fp.skin_hue, 45, 55)
+        if fp.skin_hue is None or fp.skin_share < 0.5 * initial_fp.skin_share:
+            distance = max(target - 20, 80 - target)
+        else:
+            distance = abs(fp.skin_hue - target)
+        return params["skin_weight"] * max(0.0, distance - params["skin_tolerance_deg"])
+
+    def skin_residual(fp):
+        return [skin_penalty(fp)] if skin_on else []
+
     def threshold_distance(fp):
         residual = score(fp)
         reference_weight = np.sqrt(np.clip(ref_fp.tint_confidence, 0, 1))
@@ -155,8 +216,8 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
                          out=np.zeros((2, 6, 2)), where=reference_weight[None, :, None] > 0)
         return np.hypot(np.linalg.norm(tint), np.linalg.norm(residual[24:]))
 
-    def run(settings):
-        nonlocal count, best, stale, stop, initial_fp, initial_l, slowest, error_message
+    def run(settings, update_best=True):
+        nonlocal count, best, stale, stop, initial_fp, initial_l, slowest, error_message, skin_on
         if now() + slowest > deadline:
             stop = "time_budget"
             raise StopMatch
@@ -175,6 +236,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
             on_eval(dict(settings))
         if initial_fp is None:
             initial_fp, initial_l = fp, fp.median_l
+            skin_on = fp.skin_share >= params["skin_min_share"] and params["skin_weight"] > 0
             comparable = (ref_fp.tint_valid & fp.tint_valid & (ref_fp.tint_confidence > 0) &
                           (fp.tint_confidence > 0) & (L_BINS >= 45) & (L_BINS <= 75))
             if ref_fp.grayscale or not np.any(comparable):
@@ -192,15 +254,15 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
         distance_score = float(np.linalg.norm(residual))
         threshold_score = threshold_distance(fp)
         penalty = penalties(settings)
-        objective = float(np.linalg.norm(np.r_[distance_score, penalty]))
-        if best is None or objective < best[0] - 1e-8:
+        objective = float(np.linalg.norm(np.r_[distance_score, skin_residual(fp), penalty]))
+        if update_best and (best is None or objective < best[0] - 1e-8):
             best = (objective, dict(settings), fp)
             if on_best is not None:
                 on_best(dict(settings), fp)
             stale = 0
-        elif not probing:
+        elif update_best and not probing:
             stale += 1
-        if (threshold_score < threshold and threshold_distance(best[2]) < threshold and
+        if (update_best and threshold_score < threshold and threshold_distance(best[2]) < threshold and
                 not (crs and not applying_0b and stage != "grading")):
             current_mid = (ref_fp.tint_valid & initial_fp.tint_valid & fp.tint_valid &
                            (L_BINS >= 45) & (L_BINS <= 75))
@@ -249,7 +311,8 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
     settings = dict(start)
     try:
         baseline = run(settings)
-        delta = (ref_fp.tint - baseline.tint).ravel()
+        comparable = ref_fp.tint_valid & baseline.tint_valid
+        delta = tint_delta(ref_fp, baseline, comparable, params["global_tint_weight"]).ravel()
         bin_weights = DEFAULT_WEIGHTS["tint_mid_high"] * np.where(
             np.isin(L_BINS, (15, 30, 90)), TINT_EDGE_WEIGHT_FACTOR, 1)
         weights = np.repeat(np.sqrt(bin_weights * ref_fp.tint_confidence * baseline.tint_confidence) *
@@ -271,7 +334,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
                     probe[key] = rounded(key, 1e6 / mired)
                 else:
                     probe[key] = rounded(key, value(settings, key) + 0.1 * (item["max"] - item["min"]))
-        probed = run(probe)
+        probed = run(probe, update_best=params["global_tint_weight"] == 1)
         candidates = []
         gain_table = gains.get("sliders", {})
         wb_keys = [key for key in (temp, tint) if key in table]
@@ -289,7 +352,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
             if key in in_session and probe_delta[index]:
                 single = dict(settings)
                 single[key] = probe[key]
-                measured = run(single)
+                measured = run(single, update_best=params["global_tint_weight"] == 1)
                 wb[:, index] = (measured.tint - baseline.tint).ravel() / probe_delta[index]
         remaining_probe = np.array([delta if key not in in_session else 0
                                     for key, delta in zip(wb_keys, probe_delta)])
@@ -298,7 +361,11 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
             wb += np.outer(residual, remaining_probe) / np.dot(remaining_probe, remaining_probe)
         valid = np.repeat(ref_fp.tint_valid & baseline.tint_valid, 2)
         weights = np.repeat(np.sqrt(bin_weights * ref_fp.tint_confidence * baseline.tint_confidence), 2) * valid
-        delta = (ref_fp.tint - baseline.tint).ravel()
+        pair_weights = baseline.tint_confidence * valid.reshape(6, 2)[:, 0]
+        delta = tint_delta(ref_fp, baseline, valid.reshape(6, 2)[:, 0], params["global_tint_weight"]).ravel()
+        wb = np.column_stack([relative_tint(wb[:, i].reshape(6, 2), pair_weights,
+                                            params["global_tint_weight"]).ravel()
+                              for i in range(wb.shape[1])])
         if np.any(weights) and np.linalg.norm(delta * weights) >= noise_floor:
             lower_wb, upper_wb = [], []
             for key in wb_keys:
@@ -332,7 +399,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
         stage = "grading"
         stage_a_settings, stage_a_fp = dict(settings), baseline
         comparable = ref_fp.tint_valid & initial_fp.tint_valid & baseline.tint_valid
-        errors = np.linalg.norm(ref_fp.tint - baseline.tint, axis=1)
+        errors = np.linalg.norm(tint_delta(ref_fp, baseline, comparable, params["global_tint_weight"]), axis=1)
         mid = comparable & (L_BINS >= 45) & (L_BINS <= 75)
         grading_needed = bool(np.any(mid) and np.sqrt(np.mean(errors[mid] ** 2)) > threshold)
         zone_enabled = {}
@@ -347,9 +414,10 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
             change = value(settings, "Exposure2012") - value(start, "Exposure2012")
             if abs(change) >= 1 and change * (ref_fp.median_l - baseline.median_l) > 0:
                 free.remove("Exposure2012")
-        valid = np.repeat(ref_fp.tint_valid & baseline.tint_valid, 2)
+        valid = np.repeat(comparable, 2)
         weights = np.repeat(np.sqrt(bin_weights * ref_fp.tint_confidence * baseline.tint_confidence), 2) * valid
-        delta = (ref_fp.tint - baseline.tint).ravel()
+        pair_weights = baseline.tint_confidence * valid.reshape(6, 2)[:, 0]
+        delta = tint_delta(ref_fp, baseline, valid.reshape(6, 2)[:, 0], params["global_tint_weight"]).ravel()
         columns = []
         for hue, sat in zones:
             sat_gain = (np.asarray(gain_table.get(sat, {}).get("tint", np.zeros((6, 2))))
@@ -358,7 +426,8 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
                         if hue not in in_session else np.zeros((6, 2)))
             sat_base = gain_table.get(hue, {}).get("base", {}).get(sat, 30)
             columns.extend((sat_gain.ravel() * 20, hue_gain.ravel() * (20 / (max(sat_base, 1) * np.pi / 180))))
-        matrix = np.column_stack(columns)
+        matrix = np.column_stack([relative_tint(column.reshape(6, 2), pair_weights,
+                                                params["global_tint_weight"]).ravel() for column in columns])
         active = weights > 0
         if np.any(active) and np.linalg.norm(delta[active]) >= noise_floor:
             weighted = matrix * weights[:, None]
@@ -504,10 +573,11 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
                     stale = 0
                 fp = run(current)
                 penalty = penalties(current)
-                return np.r_[score(fp), penalty]
+                return np.r_[score(fp), skin_residual(fp), penalty]
             scaled = (x0 - lo) / span
             penalty = penalties(settings)
-            database = dfols.EvaluationDatabase([(scaled, np.r_[score(initial), penalty])], starting_eval=0)
+            database = dfols.EvaluationDatabase(
+                [(scaled, np.r_[score(initial), skin_residual(initial), penalty])], starting_eval=0)
             for previous, fp in ((stage_a_settings, stage_a_fp),):
                 fixed_keys = (set(settings) | set(previous)) - set(free)
                 if any(key not in table or value(previous, key) != value(settings, key) for key in fixed_keys):
@@ -519,7 +589,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
                 if np.all((point >= 0) & (point <= 1)) and all(
                         not np.allclose(point, database.get_x(i)) for i in range(len(database))):
                     penalty = penalties(previous)
-                    database.append(point, np.r_[score(fp), penalty])
+                    database.append(point, np.r_[score(fp), skin_residual(fp), penalty])
             _, _, new_directions = database.select_starting_evals(
                 0.1, xl=np.zeros(len(free)), xu=np.ones(len(free)))
             probe_end_count = count + (len(new_directions) if new_directions is not None else 0)
@@ -535,7 +605,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
                     retry_fp = run(retry_settings)
                     retry_penalty = penalties(retry_settings)
                     retry_database = dfols.EvaluationDatabase(
-                        [(retry, np.r_[score(retry_fp), retry_penalty])], starting_eval=0)
+                        [(retry, np.r_[score(retry_fp), skin_residual(retry_fp), retry_penalty])], starting_eval=0)
                     probe_end_count = count + len(free)
                     maxfun = max(2, int((deadline - now()) / slowest))
                     solution = dfols.solve(objective, retry_database,
@@ -555,9 +625,10 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
                            "barrier_active": [], "free_parameters": free, "comparison_mask": None,
                            "penalty_parameters": free_options,
                            "bins": None, "solver_status": solver_status, "brightness_limit_hit": False,
-                           "highlight_tint": None, "hints": None,
+                           "highlight_tint": None, "hints": None, "skin": None,
                            "stages": list(dict.fromkeys(evaluation_stages)),
-                           "evaluation_stages": evaluation_stages}
+                           "evaluation_stages": evaluation_stages,
+                           **({"match_params": params} if "LRSM_MATCH_PARAMS" in os.environ else {})}
         best = (float("inf"), start, initial_fp)
     _, result, final_fp = best
     mask = (ref_fp.tint_valid & initial_fp.tint_valid & (ref_fp.tint_confidence > 0) &
@@ -594,5 +665,8 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
               abs(value(result, "Exposure2012") - value(start, "Exposure2012")) >= 1,
               "highlight_tint": {"reference": ref_fp.tint[4].tolist(), "result": final_fp.tint[4].tolist(),
                                  "valid": bool(mask[4] and final_fp.tint_valid[4])},
+              "skin": {"start_hue": initial_fp.skin_hue, "final_hue": final_fp.skin_hue},
               "hints": hints(ref_fp, final_fp)}
+    if "LRSM_MATCH_PARAMS" in os.environ:
+        report["match_params"] = params
     return result, report

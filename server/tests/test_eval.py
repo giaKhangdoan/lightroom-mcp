@@ -48,6 +48,7 @@ def test_check_invalid(pairs, kind):
 
 
 def test_blind_and_summary(pairs, tmp_path, monkeypatch):
+    monkeypatch.setattr(eval_tool, 'ideal_delta', lambda *args: (10, 3, 70))
     out = tmp_path / 'out'
     out.mkdir()
     for pair in eval_tool.score_pairs(pairs):
@@ -96,8 +97,92 @@ def test_blind_and_summary(pairs, tmp_path, monkeypatch):
         report.update({'before': 0 if pair['id'] == '5' else 10, 'after': 0})
         eval_tool.write(report_path, report)
     criteria = eval_tool.summary(pairs, tmp_path)
-    assert not next(ok for label, ok in criteria if 'Mean reduction' in label)
+    assert next(ok for label, ok in criteria if 'Mean ideal-ΔE' in label)
     assert '| 5 | 46.00 | 0.000 | 0.000 | n/a |' in (tmp_path / 'results.md').read_text(encoding='utf8')
+    values = {'5': 100, '6': 100, '7': 100, '8': -1, '9': -1}
+    monkeypatch.setattr(eval_tool, 'ideal_delta', lambda pair, *args: (10, 3, values[pair['id']]))
+    criteria = eval_tool.summary(pairs, tmp_path)
+    assert not next(ok for label, ok in criteria if 'Mean ideal-ΔE' in label)
+    values.update({'5': 40, '6': 40, '7': 40, '8': 40, '9': -10})
+    criteria = eval_tool.summary(pairs, tmp_path)
+    assert next(ok for label, ok in criteria if 'Mean ideal-ΔE' in label)
+    values.update({'5': 10, '6': 10, '7': 10, '8': 10, '9': 10})
+    criteria = eval_tool.summary(pairs, tmp_path)
+    assert not next(ok for label, ok in criteria if 'Mean ideal-ΔE' in label)
+    (out / '7-before.jpg').unlink()
+    criteria = eval_tool.summary(pairs, tmp_path)
+    label, ok = next((label, ok) for label, ok in criteria if 'Mean ideal-ΔE' in label)
+    assert not ok and 'missing captures: 7' in label
+
+
+@pytest.mark.parametrize('a,b,expected', [
+    ((50, 2.6772, -79.7751), (50, 0, -82.7485), 2.0425),
+    ((50, 3.1571, -77.2803), (50, 0, -82.7485), 2.8615),
+    ((50, 2.8361, -74.0200), (50, 0, -82.7485), 3.4412),
+    ((50, -1.3802, -84.2814), (50, 0, -82.7485), 1.0000),
+    ((50, -1.1848, -84.8006), (50, 0, -82.7485), 1.0000),
+    ((50, -0.9009, -85.5211), (50, 0, -82.7485), 1.0000),
+])
+def test_delta_e2000_reference(a, b, expected):
+    assert eval_tool.delta_e2000(a, b) == pytest.approx(expected, abs=1e-4)
+
+
+def test_ideal_delta(tmp_path, monkeypatch):
+    image = tmp_path / 'before.png'
+    Image.new('RGB', (8, 8), (100, 100, 100)).save(image)
+    pair = {'reference': 'mau_test.jpg'}
+    monkeypatch.setitem(eval_tool.make_refs.LOOKS, 'test', ('unused', {}))
+    assert eval_tool.ideal_delta(pair, image, image) == pytest.approx((0, 0, 0))
+    monkeypatch.setitem(eval_tool.make_refs.LOOKS, 'test', ('unused', {'ev': 1}))
+    target = tmp_path / 'target.png'
+    pixels = (eval_tool.ideal(pair, image) * 255 + .5).astype(np.uint8)
+    Image.fromarray(pixels).save(target)
+    before, after, reduction = eval_tool.ideal_delta(pair, image, target)
+    assert before > 0 and after < 0.2 and reduction > 99
+    monkeypatch.setattr(eval_tool, 'ideal', lambda *args: np.asarray(Image.open(target)) / 255)
+    assert eval_tool.ideal_delta(pair, image, target)[2] == pytest.approx(100)
+
+
+def test_tune_capture_order(tmp_path, monkeypatch):
+    import asyncio
+    import importlib
+    import sys
+    sys.path.insert(0, str(Path(__file__).parents[2] / 'eval'))
+    tune = importlib.import_module('tune_run')
+    folder = tmp_path / 'eval'
+    folder.mkdir()
+    pair = {'id': '1', 'photo': 'photo.jpg', 'reference': 'mau_test.jpg', 'brightness': 'keep',
+            'split': 'tune', 'excluded_from_score': False}
+    (folder / 'pairs.json').write_text(json.dumps([pair]), encoding='utf8')
+    events = []
+    class Bridge:
+        async def call(self, command, **kwargs):
+            assert command == 'render_preview' and kwargs['long_edge'] == 1024
+            events.append('before' if not events else 'new')
+            path = tmp_path / 'preview.jpg'
+            path.write_bytes(b'jpg')
+            return {'path': str(path)}
+        async def close(self):
+            pass
+    async def selected():
+        return {'file_name': 'photo.jpg', 'photo_id': 'id'}
+    async def match(*args, **kwargs):
+        events.append('match')
+        return {'before': 1, 'after': 0}
+    async def revert():
+        events.append('revert')
+        return {'restored': True}
+    monkeypatch.setattr(tune, 'ROOT', tmp_path)
+    monkeypatch.setattr(tune, 'OUT', folder / 'out')
+    monkeypatch.setattr(tune, 'Bridge', Bridge)
+    monkeypatch.setattr(tune.app, 'bridge', tune.app.bridge)
+    monkeypatch.setattr(tune.app, 'selected', selected)
+    monkeypatch.setattr(tune.app, 'match_style', match)
+    monkeypatch.setattr(tune.app, 'revert_last', revert)
+    monkeypatch.setattr(tune, 'ideal_delta', lambda *args: (1, 0, 100))
+    monkeypatch.setattr('builtins.input', lambda _: '')
+    asyncio.run(tune.run('test'))
+    assert events == ['before', 'match', 'new', 'revert']
 
 
 def test_median_l_chunks_nonuniform_image(tmp_path):
@@ -161,3 +246,54 @@ def test_capture_before_cli(pairs, tmp_path, monkeypatch):
     monkeypatch.setattr(sys, 'argv', ['run_eval.py', 'capture', '6', 'before'])
     assert eval_tool.main() == 0
     assert called == [('6', 'before')]
+
+
+def test_tune_capture_failure_continues_and_closes(tmp_path, monkeypatch):
+    import asyncio
+    import importlib
+    tune = importlib.import_module('tune_run')
+    folder = tmp_path / 'eval'
+    folder.mkdir()
+    pairs = [dict(id=str(i), photo='photo.jpg', reference='mau_test.jpg', brightness='keep',
+                  split='tune', excluded_from_score=False) for i in (1, 2)]
+    (folder / 'pairs.json').write_text(json.dumps(pairs), encoding='utf8')
+    events = []
+    class Bridge:
+        async def call(self, command, **kwargs):
+            events.append('capture')
+            if events.count('capture') == 2:
+                raise RuntimeError('capture failed')
+            path = tmp_path / 'preview.jpg'
+            path.write_bytes(b'jpg')
+            return {'path': str(path)}
+        async def close(self):
+            events.append('close')
+    async def selected():
+        return {'file_name': 'photo.jpg', 'photo_id': 'id'}
+    async def match(*args, **kwargs):
+        return {'before': 1, 'after': 0}
+    async def revert():
+        events.append('revert')
+        return {'restored': True}
+    monkeypatch.setattr(tune, 'ROOT', tmp_path)
+    monkeypatch.setattr(tune, 'OUT', folder / 'out')
+    monkeypatch.setattr(tune, 'Bridge', Bridge)
+    monkeypatch.setattr(tune.app, 'bridge', tune.app.bridge)
+    monkeypatch.setattr(tune.app, 'selected', selected)
+    monkeypatch.setattr(tune.app, 'match_style', match)
+    monkeypatch.setattr(tune.app, 'revert_last', revert)
+    monkeypatch.setattr(tune, 'ideal_delta', lambda *args: (1, 0, 100))
+    monkeypatch.setattr('builtins.input', lambda _: '')
+    asyncio.run(tune.run('test'))
+    summary = json.loads((folder / 'out' / 'tune-test-summary.json').read_text())
+    assert summary['pairs'][0]['capture_error'] == 'capture failed'
+    assert summary['pairs'][1]['ideal_reduction'] == 100
+    assert (folder / 'out' / 'tune-test-1.json').exists()
+    assert events.count('revert') == 2 and events[-1] == 'close'
+
+
+def test_make_refs_import_preserves_pillow_limit(monkeypatch):
+    import importlib
+    monkeypatch.setattr(Image, 'MAX_IMAGE_PIXELS', 12345)
+    importlib.reload(eval_tool.make_refs)
+    assert Image.MAX_IMAGE_PIXELS == 12345

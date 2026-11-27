@@ -1,0 +1,598 @@
+[
+  {
+    "scene": "foliage",
+    "target": "sky",
+    "grade": {
+      "IncrementalTemperature": 40,
+      "IncrementalTint": 15,
+      "SplitToningShadowHue": 210,
+      "SplitToningShadowSaturation": 35,
+      "ColorGradeMidtoneHue": 310,
+      "ColorGradeMidtoneSat": 30,
+      "SplitToningHighlightHue": 55,
+      "SplitToningHighlightSaturation": 40
+    },
+    "brightness": "keep",
+    "skin_free": true,
+    "expected": {
+      "changed": {
+        "IncrementalTemperature": {
+          "before": 0,
+          "after": 59.0
+        },
+        "IncrementalTint": {
+          "before": 0,
+          "after": 23.0
+        }
+      },
+      "before": {
+        "tint": 21.991401692621455
+      },
+      "after": {
+        "tint": 1.3181791033457328
+      },
+      "evaluations": 3,
+      "stop_reason": "solver_finished"
+    }
+  },
+  {
+    "scene": "foliage",
+    "target": "sky",
+    "grade": {
+      "IncrementalTemperature": 50,
+      "SplitToningHighlightHue": 60,
+      "SplitToningHighlightSaturation": 40
+    },
+    "brightness": "match",
+    "skin_free": true,
+    "expected": {
+      "changed": {
+        "IncrementalTemperature": {
+          "before": 0,
+          "after": 74.0
+        },
+        "Exposure2012": {
+          "before": 0,
+          "after": 1.0
+        }
+      },
+      "before": {
+        "tint": 29.268145530922467,
+        "brightness": 15.535144805908203
+      },
+      "after": {
+        "tint": 12.13277335689321,
+        "brightness": 1.5860939025878906
+      },
+      "evaluations": 6,
+      "stop_reason": "solver_finished"
+    }
+  },
+  {
+    "scene": "foliage",
+    "target": "sky",
+    "grade": {
+      "IncrementalTint": -30
+    },
+    "brightness": "keep",
+    "skin_free": true,
+    "expected": {
+      "changed": {
+        "IncrementalTint": {
+          "before": 0,
+          "after": -31.0
+        }
+      },
+      "before": {
+        "tint": 13.907511865262215
+      },
+      "after": {
+        "tint": 2.6658233708021375
+      },
+      "evaluations": 3,
+      "stop_reason": "solver_finished"
+    }
+  },
+  {
+    "scene": "sky",
+    "target": "snow",
+    "grade": {
+      "IncrementalTemperature": 40,
+      "IncrementalTint": 15,
+      "SplitToningShadowHue": 210,
+      "SplitToningShadowSaturation": 35,
+      "ColorGradeMidtoneHue": 310,
+      "ColorGradeMidtoneSat": 30,
+      "SplitToningHighlightHue": 55,
+      "SplitToningHighlightSaturation": 40
+    },
+    "brightness": "keep",
+    "skin_free": true,
+    "expected": {
+      "changed": {
+        "IncrementalTemperature": {
+          "before": 0,
+          "after": 54.0
+        },
+        "IncrementalTint": {
+          "before": 0,
+          "after": 25.0
+        }
+      },
+      "before": {
+        "tint": 24.369205931235943
+      },
+      "after": {
+        "tint": 10.52754095905136
+      },
+      "evaluations": 13,
+      "stop_reason": "no_improvement"
+    }
+  },
+  {
+    "scene": "sky",
+    "target": "snow",
+    "grade": {
+      "IncrementalTemperature": 50,
+      "SplitToningHighlightHue": 60,
+      "SplitToningHighlightSaturation": 40
+    },
+    "brightness": "match",
+    "skin_free": true,
+    "expected": {
+      "changed": {
+        "IncrementalTemperature": {
+          "before": 0,
+          "after": 73.0
+        },
+        "Exposure2012": {
+          "before": 0,
+          "after": -0.20000000000000018
+        },
+        "SplitToningShadowSaturation": {
+          "before": 0,
+          "after": 8.0
+        }
+      },
+      "before": {
+        "tint": 30.882901121836912,
+        "brightness": 5.128574371337891
+      },
+      "after": {
+        "tint": 8.988890573094531,
+        "brightness": 3.652494430541992
+      },
+      "evaluations": 14,
+      "stop_reason": "no_improvement"
+    }
+  },
+  {
+    "scene": "sky",
+    "target": "snow",
+    "grade": {
+      "IncrementalTint": -30
+    },
+    "brightness": "keep",
+    "skin_free": true,
+    "expected": {
+      "changed": {
+        "IncrementalTint": {
+          "before": 0,
+          "after": -31.0
+        }
+      },
+      "before": {
+        "tint": 13.97237332402775
+      },
+      "after": {
+        "tint": 3.2674903897352445
+      },
+      "evaluations": 3,
+      "stop_reason": "solver_finished"
+    }
+  },
+  {
+    "scene": "snow",
+    "target": "night",
+    "grade": {
+      "IncrementalTemperature": 50,
+      "SplitToningHighlightHue": 60,
+      "SplitToningHighlightSaturation": 40
+    },
+    "brightness": "match",
+    "skin_free": true,
+    "expected": {
+      "changed": {
+        "IncrementalTemperature": {
+          "before": 0,
+          "after": 71.0
+        },
+        "Exposure2012": {
+          "before": 0,
+          "after": 1.0
+        }
+      },
+      "before": {
+        "tint": 27.51966286105151,
+        "brightness": 20.27347183227539
+      },
+      "after": {
+        "tint": 5.579347018978861,
+        "brightness": 10.636695861816406
+      },
+      "evaluations": 4,
+      "stop_reason": "solver_finished"
+    }
+  },
+  {
+    "scene": "snow",
+    "target": "night",
+    "grade": {
+      "IncrementalTint": -30
+    },
+    "brightness": "keep",
+    "skin_free": true,
+    "expected": {
+      "changed": {
+        "IncrementalTint": {
+          "before": 0,
+          "after": -31.0
+        }
+      },
+      "before": {
+        "tint": 13.873636249446207
+      },
+      "after": {
+        "tint": 0.4081218537563432
+      },
+      "evaluations": 3,
+      "stop_reason": "threshold"
+    }
+  },
+  {
+    "scene": "night",
+    "target": "portrait",
+    "grade": {
+      "IncrementalTemperature": 40,
+      "IncrementalTint": 15,
+      "SplitToningShadowHue": 210,
+      "SplitToningShadowSaturation": 35,
+      "ColorGradeMidtoneHue": 310,
+      "ColorGradeMidtoneSat": 30,
+      "SplitToningHighlightHue": 55,
+      "SplitToningHighlightSaturation": 40
+    },
+    "brightness": "keep",
+    "skin_free": false,
+    "expected": {
+      "changed": {
+        "IncrementalTemperature": {
+          "before": 0,
+          "after": 46.0
+        },
+        "IncrementalTint": {
+          "before": 0,
+          "after": 27.0
+        },
+        "SplitToningHighlightSaturation": {
+          "before": 0,
+          "after": 7.0
+        }
+      },
+      "before": {
+        "tint": 27.063408336303237
+      },
+      "after": {
+        "tint": 9.300564730063757
+      },
+      "evaluations": 13,
+      "stop_reason": "no_improvement"
+    }
+  },
+  {
+    "scene": "night",
+    "target": "portrait",
+    "grade": {
+      "IncrementalTemperature": 50,
+      "SplitToningHighlightHue": 60,
+      "SplitToningHighlightSaturation": 40
+    },
+    "brightness": "match",
+    "skin_free": false,
+    "expected": {
+      "changed": {
+        "IncrementalTemperature": {
+          "before": 0,
+          "after": 68.0
+        },
+        "Exposure2012": {
+          "before": 0,
+          "after": -1.0
+        },
+        "ColorGradeMidtoneHue": {
+          "before": 0,
+          "after": 229.0
+        },
+        "ColorGradeMidtoneSat": {
+          "before": 0,
+          "after": 28.0
+        },
+        "SplitToningHighlightHue": {
+          "before": 0,
+          "after": 63.0
+        },
+        "SplitToningHighlightSaturation": {
+          "before": 0,
+          "after": 34.0
+        },
+        "SplitToningBalance": {
+          "before": 0,
+          "after": 17.0
+        },
+        "ColorGradeBlending": {
+          "before": 50,
+          "after": 71.0
+        }
+      },
+      "before": {
+        "tint": 29.40339653260481,
+        "brightness": 22.90154266357422
+      },
+      "after": {
+        "tint": 14.208921235397682,
+        "brightness": 11.673383712768555
+      },
+      "evaluations": 15,
+      "stop_reason": "no_improvement"
+    }
+  },
+  {
+    "scene": "night",
+    "target": "portrait",
+    "grade": {
+      "IncrementalTint": -30
+    },
+    "brightness": "keep",
+    "skin_free": false,
+    "expected": {
+      "changed": {
+        "IncrementalTint": {
+          "before": 0,
+          "after": -30.0
+        },
+        "ColorGradeMidtoneHue": {
+          "before": 0,
+          "after": 232.0
+        },
+        "ColorGradeMidtoneSat": {
+          "before": 0,
+          "after": 11.0
+        },
+        "SplitToningBalance": {
+          "before": 0,
+          "after": -4.0
+        },
+        "ColorGradeBlending": {
+          "before": 50,
+          "after": 61.0
+        }
+      },
+      "before": {
+        "tint": 14.995290049953242
+      },
+      "after": {
+        "tint": 5.773749210618739
+      },
+      "evaluations": 13,
+      "stop_reason": "no_improvement"
+    }
+  },
+  {
+    "scene": "portrait",
+    "target": "balanced",
+    "grade": {
+      "IncrementalTemperature": 40,
+      "IncrementalTint": 15,
+      "SplitToningShadowHue": 210,
+      "SplitToningShadowSaturation": 35,
+      "ColorGradeMidtoneHue": 310,
+      "ColorGradeMidtoneSat": 30,
+      "SplitToningHighlightHue": 55,
+      "SplitToningHighlightSaturation": 40
+    },
+    "brightness": "keep",
+    "skin_free": true,
+    "expected": {
+      "changed": {
+        "IncrementalTemperature": {
+          "before": 0,
+          "after": 60.0
+        },
+        "IncrementalTint": {
+          "before": 0,
+          "after": 23.0
+        }
+      },
+      "before": {
+        "tint": 26.5315854226845
+      },
+      "after": {
+        "tint": 8.489484959788445
+      },
+      "evaluations": 3,
+      "stop_reason": "solver_finished"
+    }
+  },
+  {
+    "scene": "portrait",
+    "target": "balanced",
+    "grade": {
+      "IncrementalTemperature": 50,
+      "SplitToningHighlightHue": 60,
+      "SplitToningHighlightSaturation": 40
+    },
+    "brightness": "match",
+    "skin_free": true,
+    "expected": {
+      "changed": {
+        "IncrementalTemperature": {
+          "before": 0,
+          "after": 79.0
+        },
+        "Exposure2012": {
+          "before": 0,
+          "after": -0.3099999999999996
+        }
+      },
+      "before": {
+        "tint": 32.340951697096756,
+        "brightness": 6.36192512512207
+      },
+      "after": {
+        "tint": 12.371632170645109,
+        "brightness": 9.16461181640625
+      },
+      "evaluations": 12,
+      "stop_reason": "no_improvement"
+    }
+  },
+  {
+    "scene": "portrait",
+    "target": "balanced",
+    "grade": {
+      "IncrementalTint": -30
+    },
+    "brightness": "keep",
+    "skin_free": true,
+    "expected": {
+      "changed": {
+        "IncrementalTint": {
+          "before": 0,
+          "after": -31.0
+        },
+        "ColorGradeMidtoneSat": {
+          "before": 0,
+          "after": 8.0
+        }
+      },
+      "before": {
+        "tint": 12.962212132030468
+      },
+      "after": {
+        "tint": 5.469742742107756
+      },
+      "evaluations": 11,
+      "stop_reason": "no_improvement"
+    }
+  },
+  {
+    "scene": "balanced",
+    "target": "foliage",
+    "grade": {
+      "IncrementalTemperature": 40,
+      "IncrementalTint": 15,
+      "SplitToningShadowHue": 210,
+      "SplitToningShadowSaturation": 35,
+      "ColorGradeMidtoneHue": 310,
+      "ColorGradeMidtoneSat": 30,
+      "SplitToningHighlightHue": 55,
+      "SplitToningHighlightSaturation": 40
+    },
+    "brightness": "keep",
+    "skin_free": true,
+    "expected": {
+      "changed": {
+        "IncrementalTemperature": {
+          "before": 0,
+          "after": 59.0
+        },
+        "IncrementalTint": {
+          "before": 0,
+          "after": 23.0
+        },
+        "ColorGradeMidtoneHue": {
+          "before": 0,
+          "after": 272.0
+        },
+        "ColorGradeMidtoneSat": {
+          "before": 0,
+          "after": 7.0
+        },
+        "SplitToningBalance": {
+          "before": 0,
+          "after": 3.0
+        },
+        "ColorGradeBlending": {
+          "before": 50,
+          "after": 59.0
+        }
+      },
+      "before": {
+        "tint": 20.24438831659925
+      },
+      "after": {
+        "tint": 6.063179422607334
+      },
+      "evaluations": 15,
+      "stop_reason": "no_improvement"
+    }
+  },
+  {
+    "scene": "balanced",
+    "target": "foliage",
+    "grade": {
+      "IncrementalTemperature": 50,
+      "SplitToningHighlightHue": 60,
+      "SplitToningHighlightSaturation": 40
+    },
+    "brightness": "match",
+    "skin_free": true,
+    "expected": {
+      "changed": {
+        "IncrementalTemperature": {
+          "before": 0,
+          "after": 75.0
+        },
+        "Exposure2012": {
+          "before": 0,
+          "after": -0.22999999999999954
+        }
+      },
+      "before": {
+        "tint": 26.574408331305914,
+        "brightness": 10.522811889648438
+      },
+      "after": {
+        "tint": 6.802631348263899,
+        "brightness": 8.382488250732422
+      },
+      "evaluations": 12,
+      "stop_reason": "no_improvement"
+    }
+  },
+  {
+    "scene": "balanced",
+    "target": "foliage",
+    "grade": {
+      "IncrementalTint": -30
+    },
+    "brightness": "keep",
+    "skin_free": true,
+    "expected": {
+      "changed": {
+        "IncrementalTint": {
+          "before": 0,
+          "after": -31.0
+        }
+      },
+      "before": {
+        "tint": 12.435926458606557
+      },
+      "after": {
+        "tint": 2.28532921466659
+      },
+      "evaluations": 3,
+      "stop_reason": "solver_finished"
+    }
+  }
+]

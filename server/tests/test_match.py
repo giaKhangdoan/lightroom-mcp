@@ -167,7 +167,7 @@ def test_t3_recovery_on_eight_different_scene_pairs(t3_adjacent_results):
     assert t3_adjacent_results
 
 
-@pytest.mark.xfail(strict=True, reason='known limit (plan.md "Quyết định phase 03 – WB trước"): WB-first staging leaves some pairs up to ~3.92 b* at valid L45 on the toy renderer; re-measure in phase 06/10')
+@pytest.mark.xfail(strict=True, reason='known limit (plan.md "Quyáº¿t Ä‘á»‹nh phase 03 â€“ WB trÆ°á»›c"): WB-first staging leaves some pairs up to ~3.92 b* at valid L45 on the toy renderer; re-measure in phase 06/10')
 def test_t3_adjacent_b_accuracy(t3_adjacent_results):
     assert max(t3_adjacent_results) <= 3, t3_adjacent_results
 
@@ -176,7 +176,7 @@ def test_t3_independent_seed_and_grade_only(t3_independent_results):
     assert t3_independent_results
 
 
-@pytest.mark.xfail(strict=True, reason='known limit (plan.md "Quyết định phase 03 – WB trước"): WB-first staging leaves some pairs up to ~3.92 b* at valid L45 on the toy renderer; re-measure in phase 06/10')
+@pytest.mark.xfail(strict=True, reason='known limit (plan.md "Quyáº¿t Ä‘á»‹nh phase 03 â€“ WB trÆ°á»›c"): WB-first staging leaves some pairs up to ~3.92 b* at valid L45 on the toy renderer; re-measure in phase 06/10')
 def test_t3_independent_b_accuracy(t3_independent_results):
     assert max(t3_independent_results) <= 3, t3_independent_results
 
@@ -277,9 +277,12 @@ def test_deadline_never_starts_an_evaluation_that_finishes_late(renders):
             penalty.append(np.sqrt(weight) * delta / (item["max"] - item["min"]))
             from lr_style_mcp.match import _barrier
             barriers.append(_barrier(key, settings.get(key, item["default"]), item, item["default"]))
+        skin = 0.0
+        if first.skin_share >= 0.02 and first.skin_hue is not None and fp.skin_hue is not None:
+            skin = max(0, abs(fp.skin_hue - np.clip(first.skin_hue, 45, 55)) - 4)
         return np.linalg.norm(np.r_[(np.sqrt(1 - blend)[:, None] * actual).ravel(),
                                     (np.sqrt(blend)[:, None] * fallback).ravel(),
-                                    2 * (fp.median_l - first.median_l), penalty, barriers])
+                                    2 * (fp.median_l - first.median_l), skin, penalty, barriers])
     best = min(seen, key=objective)
     assert result == best[0]
 
@@ -694,12 +697,12 @@ def sodium_result(renders):
 
 
 
-@pytest.mark.xfail(strict=True, reason='known limit (plan.md "Quyết định phase 03"): the whole #13 extreme-sodium scenario is accepted; highlight saturation ends at 98/100 near its bound')
+@pytest.mark.xfail(strict=True, reason='known limit (plan.md "Quyáº¿t Ä‘á»‹nh phase 03"): the whole #13 extreme-sodium scenario is accepted; highlight saturation ends at 98/100 near its bound')
 def test_13_sodium_cast_recovery(sodium_result):
     assert not sodium_result[1], sodium_result[1]
 
 
-@pytest.mark.xfail(strict=True, reason='known limit (plan.md "Quyết định phase 03"): extreme sodium cast misses ±3 b* on the toy renderer; re-measure in phase 06/10')
+@pytest.mark.xfail(strict=True, reason='known limit (plan.md "Quyáº¿t Ä‘á»‹nh phase 03"): extreme sodium cast misses Â±3 b* on the toy renderer; re-measure in phase 06/10')
 def test_13_sodium_b_accuracy(sodium_result):
     assert sodium_result[0] <= 3, sodium_result[0]
 
@@ -766,7 +769,7 @@ def test_t5_noise_on_eight_pairs(t5_results):
     assert t5_results
 
 
-@pytest.mark.xfail(strict=True, reason='known limit (plan.md "Quyết định phase 03"): noisy pairs can reach ±3 b* with errors up to ~3.92 on the toy renderer; re-measure in phase 06/10')
+@pytest.mark.xfail(strict=True, reason='known limit (plan.md "Quyáº¿t Ä‘á»‹nh phase 03"): noisy pairs can reach Â±3 b* with errors up to ~3.92 on the toy renderer; re-measure in phase 06/10')
 def test_t5_b_accuracy(t5_results):
     assert max(t5_results) <= 3, t5_results
 
@@ -1162,3 +1165,134 @@ def test_missing_bins_at_start_does_not_apply_reference_settings(renders):
                              crs={'crs:Shadows2012': 40}, now=lambda: 0)
     assert settings == start and report['changed'] == {}
     assert report['stop_reason'] == 'no_comparable_bins' and report['evaluations'] == 1
+
+
+def test_relative_tint_weights():
+    from lr_style_mcp.match import relative_tint
+    rng = np.random.default_rng(42)
+    delta = rng.normal(size=(6, 2))
+    weights = rng.random(6)
+    np.testing.assert_allclose(relative_tint(delta, weights, 1), delta, atol=1e-14)
+    np.testing.assert_allclose(relative_tint(np.tile([5., -8.], (6, 1)), weights, 0), 0, atol=1e-14)
+    assert np.linalg.norm(relative_tint(delta, weights, 0)) > 0
+
+
+def test_tint_delta_weight_one_matches_fingerprints(renders):
+    from lr_style_mcp.match import tint_delta
+    _, fp = renders('sky', ())
+    rng = np.random.default_rng(123)
+    ref = replace(fp, tint=rng.normal(size=(6, 2)), tint_confidence=rng.random(6))
+    cur = replace(fp, tint=rng.normal(size=(6, 2)), tint_confidence=rng.random(6))
+    mask = np.array([True, False, True, True, False, True])
+    np.testing.assert_array_equal(tint_delta(ref, cur, mask, 1), ref.tint - cur.tint)
+
+
+@pytest.mark.parametrize('raw', ['{"unknown": 1}', '{"skin_weight": "1"}', '[]', 'bad'])
+def test_match_params_invalid(monkeypatch, raw):
+    from lr_style_mcp.match import match_params
+    monkeypatch.setenv('LRSM_MATCH_PARAMS', raw)
+    with pytest.raises(ValueError):
+        match_params()
+
+
+def test_match_params_override(monkeypatch):
+    from lr_style_mcp.match import match_params
+    monkeypatch.setenv('LRSM_MATCH_PARAMS', '{"global_tint_weight": 0.5}')
+    assert match_params()['global_tint_weight'] == 0.5
+
+
+def test_relative_global_cast_does_not_adjust(renders, monkeypatch):
+    monkeypatch.setenv('LRSM_MATCH_PARAMS', '{"global_tint_weight": 0}')
+    _, base = renders('sky', ())
+    ref = replace(base, tint=base.tint + [10, -5])
+    result, report = match(ref, lambda _: base, {}, GAINS, KEYS, 'keep', 30, 'jpeg', 1.61,
+                           now=lambda: 0, noise=0)
+    assert not report['changed'] and not result
+    assert report['match_params']['global_tint_weight'] == 0
+    assert report['before']['tint'] < 0.02
+
+
+def test_skin_guard_rejects_magenta_fit(renders, monkeypatch):
+    _, base = renders('sky', ())
+    base = replace(base, tint=np.zeros((6, 2)), tint_valid=np.ones(6, bool),
+                   tint_confidence=np.ones(6), grayscale=False, skin_share=0.2, skin_hue=50)
+    ref = replace(base, tint=np.tile([8., 0.], (6, 1)))
+    def evaluate(settings):
+        amount = settings.get('IncrementalTint', 0)
+        return replace(base, tint=np.tile([amount / 5, 0.], (6, 1)), skin_hue=50 - amount)
+    gains = {'sliders': {}}
+    monkeypatch.setenv('LRSM_MATCH_PARAMS', '{"skin_weight": 0}')
+    _, unguarded = match(ref, evaluate, {}, gains, KEYS, 'keep', 30, 'jpeg', 1.61,
+                         now=lambda: 0, noise=0)
+    monkeypatch.setenv('LRSM_MATCH_PARAMS', '{"skin_weight": 1}')
+    _, guarded = match(ref, evaluate, {}, gains, KEYS, 'keep', 30, 'jpeg', 1.61,
+                       now=lambda: 0, noise=0)
+    assert abs(guarded['skin']['final_hue'] - 50) < abs(unguarded['skin']['final_hue'] - 50)
+
+
+def test_relative_zone_offset_is_matched(renders, monkeypatch):
+    monkeypatch.setenv('LRSM_MATCH_PARAMS', '{"global_tint_weight": 0, "skin_weight": 0}')
+    grade = {'SplitToningHighlightHue': 55, 'SplitToningHighlightSaturation': 40}
+    _, _, _, _, _, report, _ = run_pair(renders, 'sky', 'sky', grade)
+    assert report['before']['tint'] > 1
+    assert report['after']['tint'] < report['before']['tint']
+
+
+def test_head_regression_without_skin_guard(monkeypatch):
+    from functools import lru_cache
+    from scenes import make_scenes
+    from toy_render import toy_render
+    from lr_style_mcp.fingerprint import analyze
+    data = json.loads((Path(__file__).parent / 'data' / 'match-head-regression.json').read_text())
+    scenes = make_scenes(seed=41, size=256, include_real=False, surface_fraction=0.18)
+    @lru_cache(None)
+    def render(name, settings):
+        return analyze(toy_render(scenes[name], dict(settings)))
+    for row in data:
+        for override in ('{"skin_weight": 0}', None) if row['skin_free'] else ('{"skin_weight": 0}',):
+            if override is None:
+                monkeypatch.delenv('LRSM_MATCH_PARAMS', raising=False)
+            else:
+                monkeypatch.setenv('LRSM_MATCH_PARAMS', override)
+            clock = [0.0]
+            def evaluate(settings):
+                clock[0] += 1.61
+                return render(row['target'], tuple(sorted(settings.items())))
+            ref = render(row['scene'], tuple(sorted(row['grade'].items())))
+            np.random.seed(123)
+            _, report = match(ref, evaluate, {}, GAINS, KEYS, row['brightness'], 35.420001,
+                              'jpeg', 1.61, now=lambda: clock[0])
+            assert {key: report[key] for key in row['expected']} == row['expected'], row
+
+
+def test_relative_cast_probe_is_not_best(renders, monkeypatch):
+    monkeypatch.setenv('LRSM_MATCH_PARAMS', '{"global_tint_weight": 0, "skin_weight": 0}')
+    _, base = renders('sky', ())
+    ref = replace(base, tint=base.tint + [10, -5])
+    def evaluate(settings):
+        _, fp = renders('sky', tuple(sorted(settings.items())))
+        return replace(base, tint=base.tint + (fp.tint - base.tint))
+    result, report = match(ref, evaluate, {}, GAINS, KEYS, 'keep', 30, 'jpeg', 1.61,
+                           now=lambda: 0, noise=0, threshold=0)
+    assert 'IncrementalTemperature' not in report['changed']
+    assert 'IncrementalTint' not in report['changed']
+
+
+@pytest.mark.parametrize('lost', ['missing', 'collapsed'])
+def test_skin_guard_penalizes_lost_skin(renders, monkeypatch, lost):
+    _, base = renders('sky', ())
+    base = replace(base, tint=np.zeros((6, 2)), tint_valid=np.ones(6, bool),
+                   tint_confidence=np.ones(6), grayscale=False, skin_share=0.2, skin_hue=50)
+    ref = replace(base, tint=np.tile([4., 0.], (6, 1)))
+    def evaluate(settings):
+        amount = settings.get('IncrementalTint', 0)
+        if amount:
+            return replace(base, tint=np.tile([4., 0.], (6, 1)),
+                           skin_hue=None if lost == 'missing' else 50,
+                           skin_share=0.2 if lost == 'missing' else 0.01)
+        return base
+    monkeypatch.setenv('LRSM_MATCH_PARAMS', '{"skin_weight": 1}')
+    _, report = match(ref, evaluate, {}, {'sliders': {}}, KEYS, 'keep', 30, 'jpeg', 1.61,
+                      now=lambda: 0, noise=0, threshold=0)
+    assert not report['changed']
+

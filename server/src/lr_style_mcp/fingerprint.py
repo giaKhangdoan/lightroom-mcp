@@ -11,6 +11,9 @@ from .imaging import ImageData, is_grayscale, load_image, srgb_to_lab
 
 
 L_BINS = np.array([15.0, 30.0, 45.0, 60.0, 75.0, 90.0])
+SKIN_HUE = (20.0, 80.0)
+SKIN_CHROMA = (8.0, 45.0)
+SKIN_LIGHTNESS = (25.0, 90.0)
 TINT_SIGMA = 8.0
 MEAN_SHIFT_BANDWIDTH = 4.0
 MEAN_SHIFT_ITERATIONS = 10
@@ -64,6 +67,9 @@ class Fingerprint:
     color_pixel_count: int
     chromatic_pixel_count: float
     tint_confidence: np.ndarray | None = None
+    skin_share: float = 0.0
+    skin_hue: float | None = None
+    skin_chroma: float | None = None
 
     def __post_init__(self):
         if self.tint_confidence is None:
@@ -241,6 +247,12 @@ def analyze(image: ImageData | np.ndarray) -> Fingerprint:
     flat_lab = lab.reshape(-1, 3)
     lightness = flat_lab[:, 0]
     chroma = np.hypot(flat_lab[:, 1], flat_lab[:, 2])
+    candidates = ((chroma >= SKIN_CHROMA[0]) & (chroma <= SKIN_CHROMA[1]) &
+                  (lightness >= SKIN_LIGHTNESS[0]) & (lightness <= SKIN_LIGHTNESS[1]))
+    skin_hues = np.degrees(np.arctan2(flat_lab[candidates, 2], flat_lab[candidates, 1])) % 360
+    selected = (skin_hues >= SKIN_HUE[0]) & (skin_hues <= SKIN_HUE[1])
+    skin = np.zeros(len(flat_lab), dtype=bool)
+    skin[candidates] = selected
     flat_rgb = rgb.reshape(-1, 3)
     byte_values = np.rint(flat_rgb * 255)
     clipped = np.any((byte_values <= 1) | (byte_values >= 254), axis=1)
@@ -312,6 +324,9 @@ def analyze(image: ImageData | np.ndarray) -> Fingerprint:
         color_pixel_count=color_count,
         chromatic_pixel_count=chromatic_count,
         tint_confidence=confidence,
+        skin_share=float(np.mean(skin)),
+        skin_hue=float(np.median(skin_hues[selected])) if np.any(skin) else None,
+        skin_chroma=float(np.median(chroma[skin])) if np.any(skin) else None,
     )
 
 
