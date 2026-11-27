@@ -361,7 +361,10 @@ def test_reference_copy_uses_localappdata(tmp_path, monkeypatch):
 
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
     source = tmp_path / 'source.jpg'
-    source.write_bytes(b'example')
+    from PIL import Image
+    Image.new('RGB', (8, 8)).save(source)
+    digest = hashlib.sha1(source.read_bytes()).hexdigest()
     result = copy_reference(source, tmp_path / 'out')
-    assert result == tmp_path / 'lr-style-mcp' / 'refs' / (hashlib.sha1(b'example').hexdigest() + '.jpg')
-    assert result.read_bytes() == b'example'
+    assert result == tmp_path / 'lr-style-mcp' / 'refs' / (digest + '.jpg')
+    with Image.open(result) as image:
+        assert image.format == 'JPEG' and image.size == (8, 8)

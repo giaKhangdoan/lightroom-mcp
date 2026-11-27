@@ -200,7 +200,7 @@ function bridge.start()
             if not state.pairFailed and state.receiver and state.sender then
                 state.offset = offset
                 write(paths.child(directory, 'bridge.json'), json.encode({ recv_port = state.recvPort,
-                    send_port = state.sendPort, token = token, plugin_version = '0.5.3',
+                    send_port = state.sendPort, token = token, plugin_version = '0.5.4',
                     started_at = os.time() }))
                 return true
             end

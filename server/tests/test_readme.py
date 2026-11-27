@@ -44,3 +44,13 @@ def test_workflow_is_exposed_everywhere():
     for text in texts:
         assert WORKFLOW in text
         assert 'Call revert_last(confirm=true) only after the user explicitly agrees.' in text
+
+
+def test_plugin_versions_agree():
+    plugin = ROOT / 'plugin/StyleMatch.lrplugin'
+    info = (plugin / 'Info.lua').read_text(encoding='utf-8')
+    match = re.search(r'major = (\d+), minor = (\d+), revision = (\d+)', info)
+    version = '.'.join(match.groups())
+    for name in ('Bridge.lua', 'Commands.lua'):
+        source = (plugin / name).read_text(encoding='utf-8')
+        assert re.search(r"plugin_version = '([^']+)'", source).group(1) == version

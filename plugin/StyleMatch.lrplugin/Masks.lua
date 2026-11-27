@@ -78,13 +78,18 @@ return function(commands, h)
         h.fail('NO_DETECTION', 'No mask detected', 'B?m OK trong Lightroom n?u c? h?p tho?i.')
     end
     function commands.mask_set(args, allowed)
-        local limits = {local_Exposure = 4, local_Contrast = 100, local_Highlights = 100,
-            local_Shadows = 100, local_Temperature = 100, local_Tint = 100,
-            local_Saturation = 100, local_Clarity = 100, local_Dehaze = 100}
+        local limits = {local_Exposure = {-4, 4, 0.01}, local_Contrast = {-100, 100, 1},
+            local_Highlights = {-100, 100, 1}, local_Shadows = {-100, 100, 1},
+            local_Temperature = {-100, 100, 1}, local_Tint = {-100, 100, 1},
+            local_Saturation = {-100, 100, 1}, local_Clarity = {-100, 100, 1},
+            local_Dehaze = {-100, 100, 1}, local_Hue = {-180, 180, 0.02},
+            local_Whites = {-100, 100, 0.02}, local_Blacks = {-100, 100, 0.02},
+            local_Texture = {-100, 100, 0.02}, local_Amount = {0, 200, 0.02}}
         if type(args.params) ~= 'table' then h.fail('INVALID_ARGUMENT') end
         for key, value in pairs(args.params) do
-            if not limits[key] or type(value) ~= 'number' or value ~= value
-                or math.abs(value) > limits[key] then h.fail('INVALID_ARGUMENT') end
+            local limit = limits[key]
+            if not limit or type(value) ~= 'number' or value ~= value
+                or value < limit[1] or value > limit[2] then h.fail('INVALID_ARGUMENT') end
         end
         selected(args, allowed)
         available('getAllMasks', 'selectTool', 'selectMask', 'setValue', 'getValue')
@@ -93,7 +98,7 @@ return function(commands, h)
         controller.selectMask(args.mask_id)
         local values, changed = {}, false
         local function differs(key, actual, value)
-            local step = key == 'local_Exposure' and 0.01 or 1
+            local step = limits[key][3]
             return type(actual) ~= 'number' or actual ~= actual or math.abs(actual - value) > step / 2 + 1e-9
         end
         for key, value in pairs(args.params) do

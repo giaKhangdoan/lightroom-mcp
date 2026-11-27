@@ -94,7 +94,7 @@ local function write(catalog, photo, checkTarget, allowed, name, fn)
 end
 
 function commands.ping(_, allowed)
-    return { lr_version = app.versionTable(), plugin_version = '0.5.3',
+    return { lr_version = app.versionTable(), plugin_version = '0.5.4',
         has_mask_api = type(controller.getAllMasks) == 'function'
             and type(controller.createNewMask) == 'function',
         catalog_path = app.activeCatalog():getPath(), catalog_allowed = allowed(), keys = keyTable }
@@ -114,7 +114,8 @@ function commands.get_selected_photo()
         if infoOk and type(info) == 'table' then smart = true
         elseif not ok or type(smart) ~= 'boolean' then smart = json.null end
     end
-    return { photo_id = photo:getRawMetadata('uuid'), file_name = photo:getFormattedMetadata('fileName'),
+    return { path = sourcePath, photo_id = photo:getRawMetadata('uuid'),
+        file_name = photo:getFormattedMetadata('fileName'),
         is_raw = raw(photo), process_version = settings.ProcessVersion,
         crop = { left = settings.CropLeft, top = settings.CropTop, right = settings.CropRight,
             bottom = settings.CropBottom, angle = settings.CropAngle },

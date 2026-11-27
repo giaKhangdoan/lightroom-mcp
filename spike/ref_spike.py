@@ -1,7 +1,5 @@
 """Phase 11 reference-style probes; use only a disposable Lightroom catalog."""
 
-import hashlib
-import os
 import shutil
 from pathlib import Path
 
@@ -10,6 +8,7 @@ from PIL import Image
 from scipy.ndimage import distance_transform_edt
 
 from run_spike import ask, diff, lab, result, summary
+from lr_style_mcp import refs
 
 PARAMS = ['local_Hue', 'local_ToningHue', 'local_ToningSaturation', 'local_Whites',
           'local_Blacks', 'local_Texture', 'local_Amount', 'local_RefineSaturation']
@@ -24,16 +23,7 @@ def references(directory):
 
 
 def copy_reference(source, out):
-    data = source.read_bytes()
-    name = hashlib.sha1(data).hexdigest() + '.jpg'
-    directory = Path(os.environ['LOCALAPPDATA']) / 'lr-style-mcp' / 'refs'
-    directory.mkdir(parents=True, exist_ok=True)
-    destination = (directory / name).resolve()
-    if destination.exists() and destination.read_bytes() != data:
-        raise ValueError('Bản sao hash đã tồn tại nhưng có nội dung khác')
-    if not destination.exists():
-        destination.write_bytes(data)
-    return destination
+    return refs.ref_copy(source)[1]
 
 
 def alpha_map(baseline, dark):
@@ -86,15 +76,16 @@ def run(bridge, args, out):
         shutil.copyfile(source, original)
         copy = copy_reference(original, out)
         if args.guard:
-            data['reply'] = bridge.call('ref_import', path=str(copy))
+            data['reply'] = bridge.call('ref_import', path=str(copy), refs_dir=str(copy.parent))
             data['catalog_count'] = ask('Ghi số ảnh catalog trước và sau')
         else:
             data['before'] = result(bridge, 'selection_state')
-            data['first'] = result(bridge, 'ref_import', path=str(copy))
-            data['second'] = result(bridge, 'ref_import', path=str(copy))
+            data['first'] = result(bridge, 'ref_import', path=str(copy), refs_dir=str(copy.parent))
+            data['second'] = result(bridge, 'ref_import', path=str(copy), refs_dir=str(copy.parent))
             renamed = out / 'refs' / ('renamed-' + source.name)
             original.replace(renamed)
-            data['renamed'] = result(bridge, 'ref_import', path=str(copy_reference(renamed, out)))
+            data['renamed'] = result(bridge, 'ref_import', path=str(copy_reference(renamed, out)),
+                                     refs_dir=str(copy.parent))
             data['after'] = result(bridge, 'selection_state')
             data['xmp'] = copy.with_suffix('.xmp').exists()
             data['observations'] = ask('Ghi collection, Previous Import, hộp thoại và số ảnh catalog')
@@ -104,7 +95,7 @@ def run(bridge, args, out):
             data['after'] = result(bridge, 'selection_state')
             return data
         copy = copy_reference(references(args.refs)[0], out)
-        photo = result(bridge, 'ref_import', path=str(copy))['photo_id']
+        photo = result(bridge, 'ref_import', path=str(copy), refs_dir=str(copy.parent))['photo_id']
         data['before'] = result(bridge, 'selection_state')
         data['samples'] = []
         for _ in range(1 if args.kill or args.click else 10):
@@ -138,7 +129,8 @@ def run(bridge, args, out):
         photos = [(user['photo_id'], user['file_name'], False)]
         for source in references(args.refs):
             copy = copy_reference(source, out)
-            photos.append((result(bridge, 'ref_import', path=str(copy))['photo_id'], source.name, True))
+            photos.append((result(bridge, 'ref_import', path=str(copy), refs_dir=str(copy.parent))['photo_id'],
+                           source.name, True))
         directory = (out / 'r4').resolve()
         directory.mkdir(parents=True, exist_ok=True)
         data['photos'] = []

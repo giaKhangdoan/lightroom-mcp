@@ -16,6 +16,7 @@ import numpy as np
 from .fingerprint import HSL_BANDS, _hue_degrees, analyze
 from .bridge import Bridge, BridgeError
 from .imaging import load_image
+from .refs import is_reference
 
 
 SLIDERS = (
@@ -130,7 +131,7 @@ async def calibrate_lr(bridge, prompt=None):
                 await asyncio.to_thread(prompt, f"Chọn {label}, nhấn D, rồi nhấn Enter tại đây: ")
                 try:
                     photo = await bridge.call("get_selected_photo")
-                    valid = photo["is_raw"] == raw
+                    valid = photo["is_raw"] == raw and not is_reference(photo.get("path"))
                     if chart is None:
                         valid = valid and photo["file_name"].lower() == "chart.tif"
                     if chart:

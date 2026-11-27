@@ -481,11 +481,60 @@ def test_mask_set_waits_for_lr_commit_before_light(backend, monkeypatch):
         setup(backend, monkeypatch)
         backend.commit_lag_s = .5
         ident = (await app.mask_create('subject'))['mask_id']
-        assert 'error' not in await app.mask_set(ident, {'Exposure': 1})
+        result = await app.mask_set(ident, {'Exposure': 1, 'Hue': 12.247})
+        assert result['values']['local_Hue'] == 12.24
         assert 'mask_id' in await app.add_light('radial', .25, .25, exposure=1)
         await asyncio.sleep(.6)
         masks = (await app.bridge.call('get_settings', photo_id=backend.photo_id))['MaskGroupBasedCorrections']
-        assert len(masks) == 2 and masks[0]['params'] == {'local_Exposure': 1}
+        assert len(masks) == 2 and masks[0]['params'] == {'local_Exposure': 1, 'local_Hue': 12.24}
         assert (await app.revert_last())['masks_restored'] == '100%'
         await app.bridge.close()
+    run(check())
+
+
+@pytest.mark.parametrize('name,lo,hi', [
+    ('Hue', -180, 180), ('Whites', -100, 100), ('Blacks', -100, 100),
+    ('Texture', -100, 100), ('Amount', 0, 200),
+])
+def test_new_local_params(backend, monkeypatch, name, lo, hi):
+    async def check():
+        setup(backend, monkeypatch)
+        ident = (await app.mask_create('subject'))['mask_id']
+        for value in (lo, hi, 12.247):
+            result = await app.mask_set(ident, {name: value})
+            assert abs(result['values'][app.LOCAL_PARAMS[name][0]] - value) <= .01
+        count = len(backend.commands)
+        for value in (lo - 1, hi + 1, float('nan'), True):
+            assert (await app.mask_set(ident, {name: value}))['error']['code'] == 'INVALID_ARGUMENT'
+        assert (await app.mask_set(ident, {'unknown': 1}))['error']['code'] == 'INVALID_ARGUMENT'
+        assert len(backend.commands) == count
+        await app.bridge.close()
+    run(check())
+
+
+@pytest.mark.lr
+def test_real_local_params(monkeypatch):
+    if os.environ.get('LRSM_TEST_ALLOW_WRITES') != '1':
+        pytest.skip('Set LRSM_TEST_ALLOW_WRITES=1 in a disposable test catalog')
+    async def check():
+        monkeypatch.setattr(app, 'bridge', Bridge())
+        start = time.monotonic()
+        ident = None
+        try:
+            photo = await app.selected()
+            ident = (await app.mask_create('subject'))['mask_id']
+            params = {'Hue': 12.24, 'Whites': 12.24, 'Blacks': -12.24, 'Texture': 12.24, 'Amount': 120.24}
+            result = await app.mask_set(ident, params)
+            assert 'error' not in result, result
+            for name, value in params.items():
+                assert abs(result['values'][app.LOCAL_PARAMS[name][0]] - value) <= .01 + 1e-9
+            assert await app.stable_settings(photo['photo_id'])
+            pause = time.monotonic()
+            input('Kiểm tra panel Masking rồi nhấn Enter: ')
+            start += time.monotonic() - pause
+        finally:
+            if ident:
+                assert (await app.mask_delete(ident)).get('deleted') == ident
+            await app.bridge.close()
+        assert time.monotonic() - start <= 20
     run(check())

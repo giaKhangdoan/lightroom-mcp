@@ -21,7 +21,7 @@ from .bridge import Bridge, BridgeError
 from .fingerprint import analyze, hints
 from .imaging import compose_side_by_side, load_image, read_crs_xmp
 from .match import match, load_gains, match_params
-from . import session
+from . import session, refs
 
 TEMP = Path(tempfile.gettempdir()) / 'lr-style-mcp'
 TEMP.mkdir(parents=True, exist_ok=True)
@@ -74,11 +74,27 @@ def report(fp):
 def error(exc):
     if isinstance(exc, BridgeError):
         return {'error': exc.as_dict()}
-    return {'error': {'code': getattr(exc, 'code', 'INTERNAL_ERROR'), 'message': str(exc)}}
+    detail = {'code': getattr(exc, 'code', 'INTERNAL_ERROR'), 'message': str(exc)}
+    if getattr(exc, 'hint', None):
+        detail['hint'] = exc.hint
+    return {'error': detail}
 
 
-async def selected():
-    return await bridge.call('get_selected_photo')
+async def selected(timeout=None):
+    photo = await bridge.call('get_selected_photo', timeout=timeout)
+    if refs.is_reference(photo.get('path')):
+        raise BridgeError('REFERENCE_PHOTO',
+                          hint='Chọn ảnh của bạn, không chọn ảnh trong collection Style Match – references')
+    return photo
+
+
+async def ensure_reference(path):
+    """Caller holds operation_lock."""
+    sha1, copy_path = await asyncio.to_thread(refs.ref_copy, path)
+    if not (await bridge.call('ping'))['catalog_allowed']:
+        raise BridgeError('CATALOG_NOT_ALLOWED')
+    photo = await bridge.call('ref_import', path=str(copy_path), refs_dir=str(refs.refs_dir()))
+    return sha1, photo['photo_id']
 
 
 async def preview(photo):
@@ -119,6 +135,7 @@ async def lr_status() -> dict:
         info.pop('keys', None)
         try:
             info['selected_photo'] = await selected()
+            info['selected_photo'].pop('path', None)
         except BridgeError as exc:
             if exc.code in ('LR_NOT_CONNECTED', 'LR_BUSY', 'LR_BLOCKED'):
                 raise
@@ -136,6 +153,7 @@ async def lr_get_settings() -> dict:
     """Read develop settings for the selected photo."""
     try:
         photo = await selected()
+        photo.pop('path', None)
         return {'photo': photo, 'settings': await bridge.call('get_settings', photo_id=photo['photo_id'])}
     except BridgeError as exc:
         return error(exc)
@@ -298,7 +316,7 @@ async def match_style(reference_path: str, brightness: str = 'keep', time_budget
             except ValueError as exc:
                 raise BridgeError('INVALID_ARGUMENT', str(exc)) from exc
             info = await bridge.call('ping', timeout=time_budget_s)
-            photo = await bridge.call('get_selected_photo', timeout=max(0, started + time_budget_s - time.monotonic()))
+            photo = await selected(timeout=max(0, started + time_budget_s - time.monotonic()))
             if photo.get('process_version') not in bridge.keys['process_versions_accepted']:
                 raise BridgeError('OLD_PROCESS_VERSION')
             if photo.get('source_missing') and photo.get('has_smart_preview') is False:
@@ -438,11 +456,13 @@ async def match_style(reference_path: str, brightness: str = 'keep', time_budget
 
 
 LOCAL_PARAMS = {
-    'Exposure': ('local_Exposure', 4), 'Contrast': ('local_Contrast', 100),
-    'Highlights': ('local_Highlights', 100), 'Shadows': ('local_Shadows', 100),
-    'Temp': ('local_Temperature', 100), 'Tint': ('local_Tint', 100),
-    'Saturation': ('local_Saturation', 100), 'Clarity': ('local_Clarity', 100),
-    'Dehaze': ('local_Dehaze', 100),
+    'Exposure': ('local_Exposure', -4, 4), 'Contrast': ('local_Contrast', -100, 100),
+    'Highlights': ('local_Highlights', -100, 100), 'Shadows': ('local_Shadows', -100, 100),
+    'Temp': ('local_Temperature', -100, 100), 'Tint': ('local_Tint', -100, 100),
+    'Saturation': ('local_Saturation', -100, 100), 'Clarity': ('local_Clarity', -100, 100),
+    'Dehaze': ('local_Dehaze', -100, 100), 'Hue': ('local_Hue', -180, 180),
+    'Whites': ('local_Whites', -100, 100), 'Blacks': ('local_Blacks', -100, 100),
+    'Texture': ('local_Texture', -100, 100), 'Amount': ('local_Amount', 0, 200),
 }
 
 
@@ -543,9 +563,10 @@ async def mask_create(kind: str) -> dict:
 @server.tool()
 async def mask_set(mask_id: str, params: dict) -> dict:
     """Set local adjustments on a mask. params keys: Exposure (±4); Contrast, Highlights, Shadows, Temp,
-    Tint, Saturation, Clarity, Dehaze (±100). Values outside the range are rejected, never clamped."""
-    if not isinstance(params, dict) or any(k not in LOCAL_PARAMS or not number_in(v, -LOCAL_PARAMS[k][1],
-                                                                               LOCAL_PARAMS[k][1])
+    Tint, Saturation, Clarity, Dehaze, Whites, Blacks, Texture (±100); Hue (±180); Amount (0–200).
+    Values outside the range are rejected, never clamped."""
+    if not isinstance(params, dict) or any(k not in LOCAL_PARAMS or not number_in(v, LOCAL_PARAMS[k][1],
+                                                                               LOCAL_PARAMS[k][2])
                                            for k, v in params.items()):
         return error(BridgeError('INVALID_ARGUMENT', 'Invalid mask parameter or range'))
     return await mask_operation('mask_set', {'mask_id': mask_id,

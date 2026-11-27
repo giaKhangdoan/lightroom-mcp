@@ -532,7 +532,10 @@ def test_ai_mask_controller_commands(tmp_path):
             selectTool = function(tool) assert(tool == 'masking'); masking = true end,
             selectMask = function(id) assert(masking and id == 'new'); calls = calls + 1 end,
             setValue = function(key, value) values[key] = value end,
-            getValue = function(key) return values[key] end,
+            getValue = function(key)
+                local value = values[key]
+                return value and math.floor(value * 50 + .5) / 50
+            end,
             deleteMask = function(id) assert(id == 'new'); masks = {} end,
         }
         local photo = {getRawMetadata = function(_, key) if key == 'uuid' then return 'a' end end}
@@ -553,6 +556,11 @@ def test_ai_mask_controller_commands(tmp_path):
         local set = request('mask_set', {mask_id = 'new', params = {local_Exposure = 1}})
         assert(set.ok and set.result.values.local_Exposure == 1)
         assert(request('mask_set', {mask_id = 'new', params = {local_Exposure = 5}})
+            .error.code == 'INVALID_ARGUMENT')
+        local rounded = request('mask_set', {mask_id = 'new', params = {local_Hue = 12.247,
+            local_Whites = 12.247, local_Blacks = -12.247, local_Texture = 12.247, local_Amount = 120.247}})
+        assert(rounded.ok and math.abs(rounded.result.values.local_Hue - 12.247) <= .01)
+        assert(request('mask_set', {mask_id = 'new', params = {local_Amount = -1}})
             .error.code == 'INVALID_ARGUMENT')
         assert(request('mask_delete', {mask_id = 'new'}).ok and #masks == 0)
     """)
@@ -635,7 +643,7 @@ def test_mask_readback_tolerance_and_failed_delete(tmp_path):
 def test_plugin_manifest_version():
     lua = runtime()
     info = lua.execute((PLUGIN / 'Info.lua').read_text(encoding='utf-8'))
-    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 3)
+    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 4)
 
 
 def test_local_probe_restores_after_controller_error(tmp_path):
@@ -666,9 +674,9 @@ def test_reference_import_and_selection_restore(tmp_path):
     lua.execute("""
         local user = {getRawMetadata = function() return 'user' end}
         local ref = {getRawMetadata = function() return 'ref' end}
-        local target, photos, source, added = user, {user}, 'original', 0
+        local target, photos, source, added, collectionAdds = user, {user}, 'original', 0, 0
         local group = {getName = function() return 'Style Match – references' end,
-            addPhotos = function(_, list) assert(list[1] == ref) end,
+            addPhotos = function(_, list) assert(list[1] == ref); collectionAdds = collectionAdds + 1 end,
             getPhotos = function() return {ref} end}
         local groups = {}
         modules.LrApplicationView = {getCurrentModuleName = function() return 'develop' end,
@@ -689,11 +697,16 @@ def test_reference_import_and_selection_restore(tmp_path):
             return bridge.dispatch({id = 1, token = 'test-uuidtest-uuid', cmd = cmd, args = args or {}})
         end
         assert(not call('ref_import', {path = 'ref.jpg'}).ok)
+        for _, path in ipairs({'other/', 'refs-x/', 'refs/../'}) do
+            local invalid = call('ref_import', {path = path .. string.rep('a', 40) .. '.jpg', refs_dir = 'refs'})
+            assert(not invalid.ok and invalid.error.code == 'INVALID_ARGUMENT')
+        end
         added = 1
-        assert(call('ref_import', {path = string.rep('b', 40) .. '.jpg'}).error.code == 'REF_NOT_OWNED')
+        local existing = call('ref_import', {path = 'refs/' .. string.rep('b', 40) .. '.jpg', refs_dir = 'refs'})
+        assert(existing.ok and existing.result.reused and collectionAdds == 1)
         added = 0
-        local first = call('ref_import', {path = string.rep('a', 40) .. '.jpg'})
-        local second = call('ref_import', {path = string.rep('a', 40) .. '.jpg'})
+        local first = call('ref_import', {path = 'refs/' .. string.rep('a', 40) .. '.jpg', refs_dir = 'refs'})
+        local second = call('ref_import', {path = 'refs/' .. string.rep('a', 40) .. '.jpg', refs_dir = 'refs'})
         assert(first.ok and not first.result.reused and second.result.reused and added == 1)
         assert(first.result.selection_changed and first.result.selection_restored and target == user)
         target = nil

@@ -57,6 +57,9 @@ class FakePlugin:
         self.rebind_started = threading.Event()
         self.commands = []
         self.photo_id = 'photo-1'
+        self.photo_path = None
+        self.references = {}
+        self.ref_collection = set()
         self.file_name = 'Ảnh.jpg'
         self.start()
 
@@ -251,7 +254,18 @@ class FakePlugin:
             return {'photo_id': self.photo_id, 'file_name': self.file_name, 'is_raw': self.is_raw,
                     'process_version': '10.0' if self.old_pv else self.settings['ProcessVersion'],
                     'crop': {'left': 0, 'top': 0, 'right': 1, 'bottom': 1, 'angle': 0},
-                    'orientation': 'AB', 'source_missing': self.source_missing, 'has_smart_preview': None}
+                    'orientation': 'AB', 'source_missing': self.source_missing, 'has_smart_preview': None,
+                    'path': self.photo_path}
+        if cmd == 'ref_import':
+            from lr_style_mcp import refs
+            path = args.get('path', '')
+            if not refs.is_reference(path) or str(refs.refs_dir()) != args.get('refs_dir'):
+                raise FakeError('INVALID_ARGUMENT')
+            reused = path in self.references
+            if not reused:
+                self.references[path] = str(uuid.uuid4())
+            self.ref_collection.add(self.references[path])
+            return {'photo_id': self.references[path], 'reused': reused}
         if args.get('photo_id') not in ('photo-1', 'photo-2'):
             raise FakeError('PHOTO_NOT_FOUND')
         if cmd in ('set_settings', 'render_preview', 'snapshot_create', 'snapshot_restore',
@@ -278,17 +292,24 @@ class FakePlugin:
                 masks.append({'CorrectionID': ident, 'kind': args['kind'], 'params': {}})
                 return {'mask_id': ident}
             if cmd == 'mask_set':
+                from lr_style_mcp.server import LOCAL_PARAMS, number_in
+                limits = {sdk: (lo, hi) for sdk, lo, hi in LOCAL_PARAMS.values()}
+                if any(k not in limits or not number_in(v, *limits[k]) for k, v in args['params'].items()):
+                    raise FakeError('INVALID_ARGUMENT')
                 mask = next((m for m in masks if m['CorrectionID'] == args['mask_id']), None)
                 if mask is None:
                     raise FakeError('MASK_NOT_FOUND')
                 params = mask.setdefault('params', {})
-                changed = any(params.get(k) != v for k, v in args['params'].items())
+                values = {k: round(v * 50) / 50 if k in (
+                    'local_Hue', 'local_Whites', 'local_Blacks', 'local_Texture', 'local_Amount'
+                ) else v for k, v in args['params'].items()}
+                changed = any(params.get(k) != v for k, v in values.items())
                 if self.commit_lag_s:
                     pending = copy.deepcopy(masks)
-                    next(m for m in pending if m['CorrectionID'] == args['mask_id'])['params'].update(args['params'])
+                    next(m for m in pending if m['CorrectionID'] == args['mask_id'])['params'].update(values)
                     self.pending_commit = (time.monotonic() + self.commit_lag_s, args['photo_id'], pending)
-                    return {'values': dict(params, **args['params']), 'changed': changed}
-                params.update(args['params'])
+                    return {'values': dict(params, **values), 'changed': changed}
+                params.update(values)
                 return {'values': copy.deepcopy(params), 'changed': changed}
             if cmd == 'mask_delete':
                 if not any(m['CorrectionID'] == args['mask_id'] for m in masks):

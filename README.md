@@ -109,7 +109,7 @@ Codex CLI 0.171.0 đã nhận và xem trực tiếp ảnh trả về trong thử
 | `READBACK_FAILED` | Giá trị mask đọc lại không khớp. | Kiểm tra mask trong LR trước khi thử lại. |
 | `READBACK_TIMEOUT` | Settings mask chưa ổn định kịp. | Chờ LR xử lý, kiểm tra rồi thử lại. |
 | `RECOVERY_WRITE_FAILED` | Không lưu được dữ liệu phục hồi phiên. | Kiểm tra quyền ghi và dung lượng ổ đĩa. |
-| `REF_NOT_OWNED` | ?nh ?? c? trong catalog nh?ng kh?ng thu?c collection ?nh m?u. | Ch?n b?n sao kh?c. |
+| `REFERENCE_PHOTO` | Ảnh đang chọn là ảnh mẫu. | Chọn ảnh của bạn. |
 | `REF_IMPORT_FAILED` | Không import được ảnh mẫu hoặc tạo collection. | Kiểm tra đường dẫn ảnh và catalog. |
 | `REF_COLLECTION_MISSING` | Không tìm thấy collection ảnh mẫu. | Import ảnh mẫu trước khi chọn. |
 | `REFERENCE_MASKS_PRESENT` | Không dọn được mask trên ảnh mẫu. | Kiểm tra mask trong Lightroom trước khi thử lại. |
@@ -140,3 +140,28 @@ tên `lightroom` (không có `_`), giữ timeout mặc định và đổi đư�
 ```json
 {"mcpServers": {"lightroom": {"command": "E:\\lightroom-mcp\\.venv\\Scripts\\python.exe", "args": ["-m", "lr_style_mcp"], "env": {"PYTHONUTF8": "1"}}}}
 ```
+
+## Thông số mask
+
+| Tham số | Khoảng | Ý nghĩa |
+| --- | --- | --- |
+| Exposure | −4…4 | Phơi sáng |
+| Contrast, Highlights, Shadows | −100…100 | Tương phản và vùng sáng/tối |
+| Temp, Tint, Saturation | −100…100 | Nhiệt độ, sắc độ và độ bão hòa |
+| Clarity, Dehaze, Texture | −100…100 | Độ nét cục bộ, khử mờ và kết cấu |
+| Hue | −180…180 | Xoay sắc màu |
+| Whites, Blacks | −100…100 | Điểm trắng và đen |
+| Amount | 0…200 | Cường độ mask |
+
+## Ảnh mẫu trong catalog
+
+Ảnh mẫu được nhập một lần theo nội dung vào collection **Style Match – references** và ở lại catalog.
+Để dọn, chọn collection trong Library, nhấn Ctrl+A rồi chọn Remove from Catalog. Thư mục
+`%LOCALAPPDATA%\lr-style-mcp\refs` lớn dần theo số ảnh mẫu; có thể xóa sau khi gỡ ảnh khỏi catalog.
+Lần sau ảnh sẽ được nhập lại và tính lại vùng. Mọi ảnh nằm trong thư mục này đều được coi là ảnh mẫu.
+Tắt **Automatically write changes into XMP** trong Catalog Settings; SDK không kiểm tra được cài đặt này.
+
+
+Trước khi chạy kiểm thử Lightroom phase 15 với `-m lr`, xóa các ảnh tham chiếu thử khỏi
+catalog thử, rồi làm trống `%LOCALAPPDATA%\lr-style-mcp\refs`. Hai bản sao do spike tạo
+có hash bắt đầu bằng `0e89d7` và `f8ac45` cũng cần được dọn.

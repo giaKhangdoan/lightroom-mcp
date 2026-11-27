@@ -43,7 +43,7 @@ def _as_srgb(image: Image.Image) -> tuple[Image.Image, bool]:
     return source.convert("RGB"), False
 
 
-def load_image(path: str | Path) -> ImageData:
+def open_srgb(path: str | Path):
     image_path = Path(path)
     if not image_path.exists():
         raise ReferenceImageError("REF_NOT_FOUND", path)
@@ -68,14 +68,23 @@ def load_image(path: str | Path) -> ImageData:
                 rgb_image, icc_warning = _as_srgb(gray8)
             else:
                 rgb_image, icc_warning = _as_srgb(transposed)
-            width, height = rgb_image.size
-            long_edge = max(width, height)
-            if long_edge > 512:
-                scale = 512 / long_edge
-                new_size = (max(1, round(width * scale)), max(1, round(height * scale)))
-                rgb_image = rgb_image.resize(new_size, Image.Resampling.LANCZOS)
-            rgb = np.asarray(rgb_image, dtype=np.float32) / 255.0
-    except (UnidentifiedImageError, OSError, ValueError, ImageCms.PyCMSError, Image.DecompressionBombError) as exc:
+            return rgb_image, source_size, was_gray, icc_warning, float_warning
+    except (UnidentifiedImageError, OSError, ValueError, ImageCms.PyCMSError,
+            Image.DecompressionBombError, MemoryError) as exc:
+        raise ReferenceImageError("REF_NOT_IMAGE", path) from exc
+
+
+def load_image(path: str | Path, max_edge: int | None = 512) -> ImageData:
+    rgb_image, source_size, was_gray, icc_warning, float_warning = open_srgb(path)
+    try:
+        width, height = rgb_image.size
+        long_edge = max(width, height)
+        if max_edge and long_edge > max_edge:
+            scale = max_edge / long_edge
+            new_size = (max(1, round(width * scale)), max(1, round(height * scale)))
+            rgb_image = rgb_image.resize(new_size, Image.Resampling.LANCZOS)
+        rgb = np.asarray(rgb_image, dtype=np.float32) / 255.0
+    except (OSError, ValueError, MemoryError) as exc:
         raise ReferenceImageError("REF_NOT_IMAGE", path) from exc
 
     lab = srgb_to_lab(rgb)

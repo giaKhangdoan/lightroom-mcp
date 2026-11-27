@@ -15,24 +15,13 @@ return function(commands, h)
             if item:getName() == collectionName then return item end
         end
     end
-    local function owned(group, photo)
-        for _, member in ipairs(group and group:getPhotos() or {}) do
-            if id(member) == id(photo) then return true end
-        end
-        return false
-    end
-    local function owned(group, photo)
-        for _, member in ipairs(group and group:getPhotos() or {}) do
-            if id(member) == id(photo) then return true end
-        end
-        return false
-    end
     function commands.ref_import(args, allowed)
-        if type(args.path) ~= 'string' or args.path == '' then h.fail('INVALID_ARGUMENT') end
-        local name = args.path:match('([^/\\]+)$') or ''
-        if #name ~= 44 or not name:match('^%x+%.jpg$') then h.fail('INVALID_ARGUMENT') end
-        local name = args.path:match('([^/\\]+)$') or ''
-        if #name ~= 44 or not name:match('^%x+%.jpg$') then h.fail('INVALID_ARGUMENT') end
+        if type(args.path) ~= 'string' or type(args.refs_dir) ~= 'string' then h.fail('INVALID_ARGUMENT') end
+        local path = args.path:gsub('\\', '/'):lower()
+        local root = args.refs_dir:gsub('\\', '/'):lower():gsub('/+$', '')
+        local name = path:match('([^/]+)$') or ''
+        if root == '' or path:sub(1, #root + 1) ~= root .. '/' or path:find('/%.%./')
+            or #name ~= 44 or not name:match('^%x+%.jpg$') then h.fail('INVALID_ARGUMENT') end
         if not allowed() then h.fail('CATALOG_NOT_ALLOWED') end
         local catalog, start = app.activeCatalog(), date.currentTime()
         local sources, target, targets = catalog:getActiveSources(), catalog:getTargetPhoto(), catalog:getTargetPhotos()
@@ -40,11 +29,15 @@ return function(commands, h)
         local before = commands.selection_state()
         local photo, group = catalog:findPhotoByPath(args.path), collection(catalog)
         local reused, created = photo ~= nil, group == nil
+        local importError
         local writeOk, writeErr = tasks.pcall(h.write, catalog, nil, false, allowed, 'Style Match reference', function()
             photo = photo or catalog:findPhotoByPath(args.path)
             group = group or collection(catalog)
-            if photo and not owned(group, photo) then return 'REF_NOT_OWNED' end
-            photo = photo or catalog:addPhoto(args.path)
+            if not photo then
+                local ok, added = tasks.pcall(function() return catalog:addPhoto(args.path) end)
+                if not ok then importError = tostring(added); return end
+                photo = added
+            end
             if not photo then return 'REF_IMPORT_FAILED' end
             group = group or catalog:createCollection(collectionName, nil, true)
             if not group then return 'REF_IMPORT_FAILED' end
@@ -67,6 +60,7 @@ return function(commands, h)
             if not ok or not h.matches(commands.selection_state(), before, 0) then h.fail('SELECTION_FAILED') end
         end
         if not writeOk then error(writeErr, 0) end
+        if importError then h.fail('REF_IMPORT_FAILED', importError) end
         return {photo_id = id(photo), reused = reused, collection_created = created,
             selection_changed = changed, selection_before = before, selection_after_import = after,
             selection_restored = id(catalog:getTargetPhoto()) == id(target),
