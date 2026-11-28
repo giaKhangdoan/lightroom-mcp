@@ -45,12 +45,30 @@ AI masks use IDs; people masks are UNSUPPORTED. Mention revert_last if the user 
 Call revert_last only when the user asks to undo. If it returns NEEDS_CONFIRM, show the fields to the user.
 Call revert_last(confirm=true) only after the user explicitly agrees."""
 
+REF_STYLE_WORKFLOW = """For any exported reference: do not touch Lightroom during style_compare round 0.
+Run style_compare, write a style card and plan, optionally style_draft, then adjust globally and compare.
+Adjust background/sky/subject masks, compare, then harmonise the subject; repeat until stop_suggested.
+Report the result, then only on user feedback call style_feedback and continue. Use match_style only when
+the reference has a neutral grey area. Use restart=true only when the user requests a new round 0."""
+WORKFLOW += '\n\n' + REF_STYLE_WORKFLOW
+RULEBOOK = Path(__file__).with_name('rulebook.md').read_text(encoding='utf-8')
+
 server = MCPServer('lightroom-style-match', instructions=WORKFLOW)
 
 
 @server.prompt(description='Style match workflow for Lightroom')
 def style_match_workflow() -> str:
     return WORKFLOW
+
+
+@server.prompt(description='Colour blending rulebook for reference style matching')
+def ref_style_rulebook() -> str:
+    return RULEBOOK
+
+
+@server.resource('lightroom://ref-style/rulebook', mime_type='text/markdown')
+def ref_style_rulebook_resource() -> str:
+    return RULEBOOK
 
 
 bridge = Bridge()
@@ -1043,7 +1061,7 @@ async def delete_region_masks(photo, path, data, deleted):
     return deleted
 
 
-@server.tool()
+@server.tool(description='Compare colour and a frozen target.\n\n' + REF_STYLE_WORKFLOW)
 async def style_compare(reference_path: str, regions: list[str] = ['subject'], detail: bool = False,
                         restart: bool = False, brightness: str = 'keep'):
     """Compare colour and a frozen target. Use restart only when the user asks to start over."""
@@ -1075,6 +1093,7 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                 raise BridgeError('INVALID_ARGUMENT', hint='Đang có phiên với ảnh mẫu khác; chỉ restart=true '
                                   'khi người dùng yêu cầu')
             current = await bridge.call('get_settings', photo_id=photo['photo_id'])
+            rulebook_sent = bool(found and found[1]['style'].get('rulebook_sent'))
             recovering = bool(found and found[1]['style'].get('in_progress'))
             first = not found or restart or recovering
             if found:
@@ -1127,19 +1146,20 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                     if found:
                         deleted.extend(data.get('restart_pending', []))
                         data.setdefault('restart_pending', [])
+                        data['style']['in_progress'] = True
                         save_session(path, data)
                         await delete_region_masks(photo, path, data, deleted)
                         path.with_suffix('.style.npz').unlink(missing_ok=True)
                         path.with_suffix('.current.npy').unlink(missing_ok=True)
                         path.with_suffix('.regions.npz').unlink(missing_ok=True)
                         data.pop('regions_path', None)
-                        data.pop('style', None)
                         save_session(path, data)
                 now = time.time()
                 data['style'] = {'style_photo_id': photo['photo_id'], 'ref_sha1': sha,
                                  'ref_path': str(ref_path), 'regions': regions, 'brightness': brightness,
                                  'round': 0, 'stage': 1, 'started_at': now, 'last_compare_at': now,
-                                 'rounds': [], 'region_mask_ids': {}, 'in_progress': True}
+                                 'rounds': [], 'region_mask_ids': {}, 'in_progress': True,
+                                 'rulebook_sent': rulebook_sent}
                 save_session(path, data)
                 try:
                     task = asyncio.create_task(user_regions(photo, path, data, regions))
@@ -1182,7 +1202,8 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                 data['style'] = {'style_photo_id': photo['photo_id'], 'ref_sha1': sha,
                                  'ref_path': str(ref_path), 'regions': regions, 'brightness': brightness,
                                  'round': 0, 'stage': 1, 'started_at': now, 'last_compare_at': now,
-                                 'rounds': [], 'new_masks': list(cur_regions.get('region_mask_ids', {}).values()),
+                                 'rounds': [], 'rulebook_sent': rulebook_sent,
+                                 'new_masks': list(cur_regions.get('region_mask_ids', {}).values()),
                                  'region_mask_ids': cur_regions.get('region_mask_ids', {}),
                                  'confidence': {name: {k: round(v, 2) if isinstance(v, float) else v
                                                        for k, v in (result.get('confidence') or {}).items()}
@@ -1312,9 +1333,13 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                 data['style']['local_baselines'] = {}
             if first and data.get('restart_pending'):
                 data.setdefault('deleted_region_masks_log', []).extend(data.pop('restart_pending'))
+            output = [Image(data=composite, format='jpeg').to_image_content(),
+                      TextContent(type='text', text=json.dumps(result, ensure_ascii=False, separators=(',', ':')))]
+            if first and not data['style'].get('rulebook_sent'):
+                output.append(TextContent(type='text', text=RULEBOOK))
+                data['style']['rulebook_sent'] = True
             save_session(path, data)
-            return [Image(data=composite, format='jpeg').to_image_content(),
-                    TextContent(type='text', text=json.dumps(result, ensure_ascii=False, separators=(',', ':')))]
+            return output
         except (BridgeError, ValueError, OSError, KeyError) as exc:
             result = error(exc)
             if deleted:

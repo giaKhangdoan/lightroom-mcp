@@ -71,15 +71,20 @@ def test_style_compare_rounds(backend, monkeypatch, tmp_path):
         assert isinstance(result, list), result
         info = json.loads(result[1].text)
         assert info['round'] == 0 and len(result[1].text) <= 3500
+        assert result[2].text == app.RULEBOOK
         path, data = session.latest_style_open(backend.catalog_path, 'photo-1')
         assert path.with_suffix('.style.npz').exists() and data['tool_masks']
+        assert data['style']['rulebook_sent'] is True
         import numpy as np
         with np.load(path.with_suffix('.style.npz')) as archive:
             frozen = archive['target'].copy()
         count = backend.region_render_count
-        result = await app.style_compare(str(reference))
+        result = await app.style_compare(str(reference), detail=True)
         assert isinstance(result, list), result
-        assert json.loads(result[1].text)['round'] == 1 and len(result[1].text) <= 2000
+        assert json.loads(result[1].text)['round'] == 1 and len(result) == 2
+        result = await app.style_compare(str(reference))
+        assert json.loads(result[1].text)['round'] == 2 and len(result[1].text) <= 2000
+        assert len(result) == 2
         assert backend.region_render_count == count
         with np.load(path.with_suffix('.style.npz')) as archive:
             np.testing.assert_array_equal(archive['target'], frozen)
@@ -107,6 +112,7 @@ def test_restart_pin_and_revert(backend, monkeypatch, tmp_path):
         backend.photos['photo-1']['Vibrance'] = 20
         result = await app.style_compare(str(reference), restart=True)
         assert isinstance(result, list), result
+        assert len(result) == 2
         body = json.loads(result[1].text)
         assert body['round'] == 0
         assert body['deleted_region_masks'][0]['params']['Saturation'] == -20
@@ -156,6 +162,7 @@ def test_session_lifecycle_and_detail(backend, monkeypatch, tmp_path):
         assert (await app.style_compare(str(reference), brightness='dark'))['error']['code'] == 'INVALID_ARGUMENT'
         result = await app.style_compare(str(reference), detail=True)
         assert isinstance(result, list), result
+        assert result[2].text == app.RULEBOOK
         assert 'zone_stats' in json.loads(result[1].text)
         path, data = session.latest_style_open(backend.catalog_path, 'photo-1')
         assert path != old_path
@@ -458,6 +465,36 @@ def test_restart_recovers_mask_deletion_when_reply_is_lost(backend, monkeypatch,
         result = await app.style_compare(str(reference), restart=True)
         assert isinstance(result, list), result
         assert json.loads(result[1].text)['deleted_region_masks'][0]['params']['Saturation'] == -20
+        assert session.latest_style_open(backend.catalog_path, 'photo-1')[0] == path
+        assert (await app.revert_last(confirm=True))['masks_restored'] == '100%'
+        await app.bridge.close()
+    asyncio.run(check())
+
+
+def test_restart_interruption_preserves_rulebook_flag(backend, monkeypatch, tmp_path):
+    import json
+    from PIL import Image
+    from lr_style_mcp.bridge import BridgeError
+
+    async def check():
+        monkeypatch.setattr(app, 'bridge', Bridge(backend.path))
+        reference = tmp_path / 'ref.jpg'
+        Image.new('RGB', (256, 256), 'orange').save(reference)
+        assert len(await app.style_compare(str(reference))) == 3
+        path, _ = session.latest_style_open(backend.catalog_path, 'photo-1')
+        delete = app.delete_region_masks
+
+        async def interrupt(photo, path, data, deleted):
+            await delete(photo, path, data, deleted)
+            path.with_suffix('.style.npz').unlink(missing_ok=True)
+            raise BridgeError('LR_BLOCKED')
+
+        monkeypatch.setattr(app, 'delete_region_masks', interrupt)
+        assert (await app.style_compare(str(reference), restart=True))['error']['code'] == 'LR_BLOCKED'
+        assert session.latest_style_open(backend.catalog_path, 'photo-1')[1]['style']['rulebook_sent']
+        monkeypatch.setattr(app, 'delete_region_masks', delete)
+        result = await app.style_compare(str(reference))
+        assert len(result) == 2 and json.loads(result[1].text)['round'] == 0
         assert session.latest_style_open(backend.catalog_path, 'photo-1')[0] == path
         assert (await app.revert_last(confirm=True))['masks_restored'] == '100%'
         await app.bridge.close()

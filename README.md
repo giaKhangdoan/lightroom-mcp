@@ -59,6 +59,28 @@ tool_timeout_sec = 120
 Codex CLI 0.171.0 đã nhận và xem trực tiếp ảnh trả về trong thử nghiệm D4. `compare` và
 `view_current` gửi ảnh tới model của nhà cung cấp client; fingerprint và tối ưu chạy cục bộ.
 
+## Chép phong cách từ ảnh mẫu bất kỳ
+
+Chọn một ảnh của bạn trong Develop, rồi giao cho Codex ví dụ: “Chép phong cách phối màu từ
+`E:\lr-test\refs\14.jpg` sang ảnh đang chọn; giữ nguyên độ sáng, ưu tiên nền và bảng màu tổng thể,
+hài hoà quần áo nếu cần và giữ da tự nhiên.” Ảnh mẫu có thể là ảnh xuất từ web, không cần XMP.
+Codex xem và chỉnh nhiều vòng; khi báo xong, hãy chấm một lần và góp ý một câu để chỉnh tiếp.
+
+Lần đầu với mỗi ảnh mẫu, không chạm Lightroom trong khoảng 15–30 giây khi `style_compare` tạo
+bản đồ vùng; máy chậm có thể lâu hơn. Ảnh mẫu được import vào collection **Style Match – references**;
+Lightroom 13.0.1 không cho plugin gỡ ảnh khỏi catalog. Cách tự dọn collection và file sao chép có ở
+mục [Ảnh mẫu trong catalog](#ảnh-mẫu-trong-catalog). Mỗi mask có thể thêm vài bước History.
+Ảnh người dùng được ghim trong phiên; nếu chọn nhầm ảnh, chọn lại ảnh cũ. Ghim hết hạn 30 phút sau
+lần so sánh cuối. Không crop hoặc xoay giữa phiên. Ảnh đích chỉ là gợi ý, không phải kết quả bắt buộc;
+chỉ yêu cầu vùng `sky` khi cần. Bắt đầu vòng 0 mới chỉ khi người dùng yêu cầu.
+
+| Tool | Công dụng |
+| --- | --- |
+| `style_compare` | Xem ảnh mẫu, ảnh hiện tại, ảnh đích và số đo theo vòng. |
+| `style_draft` | Thử bản nháp WB và Color Grading có giới hạn; kết quả cho biết `kept`, `skipped`. |
+| `style_restore_round` | Khôi phục slider và mask của một vòng đã đo trong giai đoạn hiện tại. |
+| `style_feedback` | Tiếp tục phiên sau khi người dùng góp ý. |
+
 ## Sử dụng và giới hạn
 
 - Chọn đúng một ảnh; không thao tác LR trong khi `match_style` chạy. Cắt chữ và UI khỏi ảnh chụp mẫu;
@@ -109,7 +131,7 @@ Codex CLI 0.171.0 đã nhận và xem trực tiếp ảnh trả về trong thử
 | `ROUND_LIMIT` | The stage exceeded its time or round limit. | Restore the best round or wait for feedback. |
 | `BRIGHTNESS_LOCKED` | Brightness is locked. | Unlock only at the user's request. |
 | `TOO_MANY_SLIDERS` | More than 25 global sliders would be changed. | Reduce the number of sliders. |
-| `MASK_LIMIT` | Phiên phong cách đã đủ bốn mask của công cụ. | Xóa mask không cần thiết hoặc bắt đầu lại. |
+| `MASK_LIMIT` | Phiên phong cách đã đủ bốn mask của công cụ. | Không xoá mask vùng; hỏi người dùng trước khi bắt đầu lại. |
 | `MASK_DELETE_FAILED` | Mask vẫn còn sau lệnh xoá. | Kiểm tra mask trong LR, thử lại hoặc dùng snapshot. |
 | `MASK_NOT_FOUND` | Không tìm thấy ID mask. | Gọi `mask_list` và dùng ID hiện có. |
 | `MATCH_FAILED` | Quá trình khớp thất bại. | Xem thông báo, kiểm tra ảnh và thử lại. |

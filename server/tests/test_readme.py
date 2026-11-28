@@ -3,7 +3,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from lr_style_mcp.server import WORKFLOW, server
+from lr_style_mcp.server import REF_STYLE_WORKFLOW, RULEBOOK, WORKFLOW, server
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,6 +44,23 @@ def test_workflow_is_exposed_everywhere():
     for text in texts:
         assert WORKFLOW in text
         assert 'Call revert_last(confirm=true) only after the user explicitly agrees.' in text
+    assert len(REF_STYLE_WORKFLOW) <= 1200
+    assert REF_STYLE_WORKFLOW in server._tool_manager.get_tool('style_compare').description
+
+
+def test_rulebook_is_packaged_and_exposed():
+    path = ROOT / 'server/src/lr_style_mcp/rulebook.md'
+    assert RULEBOOK == path.read_text(encoding='utf-8')
+    assert len(RULEBOOK) <= 10000
+    for phrase in ('style card', '45–55', 'accent', 'confirm=true', 'style_feedback'):
+        assert phrase in RULEBOOK
+    assert server._prompt_manager.get_prompt('ref_style_rulebook').fn() == RULEBOOK
+    from lr_style_mcp.server import ref_style_rulebook_resource
+    assert ref_style_rulebook_resource() == RULEBOOK
+    assert any(str(item.uri) == 'lightroom://ref-style/rulebook'
+               for item in server._resource_manager.list_resources())
+    config = tomllib.loads((ROOT / 'server/pyproject.toml').read_text(encoding='utf-8'))
+    assert 'rulebook.md' in config['tool']['setuptools']['package-data']['lr_style_mcp']
 
 
 def test_plugin_versions_agree():
