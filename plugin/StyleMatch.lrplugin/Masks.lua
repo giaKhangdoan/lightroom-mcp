@@ -313,4 +313,21 @@ return function(commands, h)
         rollback()
         h.fail('GRADIENT_WRITE_FAILED', 'Mask readback did not match (' .. problem .. '); rollback verified')
     end
+    -- Global Point Color is a list, not a numeric slider, so it is written whole like the mask array.
+    function commands.point_colors_write(args, allowed)
+        local catalog, photo = h.findPhoto(args.photo_id, true)
+        if type(args.value) ~= 'table' then h.fail('INVALID_ARGUMENT') end
+        local old = h.plain(photo:getDevelopSettings().PointColors or {})
+        local wanted = h.plain(args.value)
+        h.write(catalog, photo, true, allowed, 'Style Match point colour', function()
+            photo:applyDevelopSettings({PointColors = h.plain(wanted)}, 'Style Match point colour')
+        end)
+        local start, problem = date.currentTime()
+        repeat
+            problem = mismatch(h.plain(photo:getDevelopSettings().PointColors or {}), wanted, false, 'PointColors')
+            if not problem then return {ok = true, old = old} end
+            tasks.sleep(0.1)
+        until date.currentTime() - start >= 3
+        return {ok = false, problem = problem, old = old}
+    end
 end
