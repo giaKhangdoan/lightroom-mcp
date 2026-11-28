@@ -77,6 +77,9 @@ Codex CLI 0.171.0 đã nhận và xem trực tiếp ảnh trả về trong thử
   30 phút từ lần so sánh cuối; để gỡ ghim, hoàn tác khi người dùng đồng ý, đợi hết hạn, hoặc dùng
   `restart=true` để bắt đầu lại khi người dùng yêu cầu. `detail=true` trả thêm số liệu đầy đủ;
   `brightness='match'` chỉ dùng khi người dùng yêu cầu.
+- `style_draft()` chạy ngay sau vòng 0 (hoặc 1) của `style_compare`: một bản nháp WB + Color Grading có biên
+  từ gains, kiểm bằng một render, chỉ giữ khi `zone_distance` và `chroma_de` cùng giảm (`kept`), nếu không
+  trả về giá trị cũ. Mỗi giai đoạn chỉ một lần; `skipped` liệt kê slider cần probe trong phiên (WB của RAW).
 - Mỗi lần đánh giá tạo một bước History: một phiên `match_style` thường để lại khoảng 25 bước và một
   snapshot `StyleMatch …`. Hoàn tác mask có thể cần khôi phục snapshot trong **Develop** (nhấn D);
   kiểm tra `masks_restored` vì kết quả có thể chỉ một phần. Chỉ đồng ý `revert_last(confirm=true)`
@@ -106,6 +109,9 @@ Codex CLI 0.171.0 đã nhận và xem trực tiếp ảnh trả về trong thử
 | `MULTIPLE_PHOTOS` | Đang chọn nhiều ảnh. | Chọn đúng một ảnh. |
 | `NEEDS_CONFIRM` | Có thay đổi từ sau phiên. | Xem khác biệt và hỏi người dùng trước khi xác nhận. |
 | `NEEDS_DEVELOP` | Khôi phục snapshot cần Develop. | Nhấn D trong LR rồi thử lại. |
+| `NO_STYLE_SESSION` | No live style session for the selected photo. | Run `style_compare` round 0. |
+| `DRAFT_ALREADY_DONE` | A draft has already been attempted in this stage. | Continue editing or restart. |
+| `SLIDER_LIMIT` | The session would exceed 25 global sliders. | Start a new session if appropriate. |
 | `NOT_CALIBRATED` | Chưa có file gains. | Chạy calibration ở trên. |
 | `NOT_OWNED` | Mask cần xoá không do phiên hiện tại tạo. | Chỉ xoá mask do phiên hiện tại tạo. |
 | `NO_DETECTION` | AI không tìm thấy vùng cần tạo mask. | Kiểm tra ảnh và hộp thoại LR, chọn vùng khác. |

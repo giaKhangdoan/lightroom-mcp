@@ -21,10 +21,10 @@ from mcp.types import TextContent
 from PIL import Image as PILImage, ImageOps
 
 from .bridge import Bridge, BridgeError
-from .fingerprint import analyze, hints
+from .fingerprint import analyze, hints, L_BINS
 from .imaging import (ReferenceImageError, compose_side_by_side, compose_panels, load_image, read_crs_xmp,
                       srgb_to_lab, lab_to_srgb)
-from .match import match, load_gains, match_params
+from .match import match, load_gains, match_params, draft_settings
 from . import session, refs, style, target
 
 TEMP = Path(tempfile.gettempdir()) / 'lr-style-mcp'
@@ -995,6 +995,7 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                         save_session(path, data)
                         await delete_region_masks(photo, path, data, deleted)
                         path.with_suffix('.style.npz').unlink(missing_ok=True)
+                        path.with_suffix('.current.npy').unlink(missing_ok=True)
                         path.with_suffix('.regions.npz').unlink(missing_ok=True)
                         data.pop('regions_path', None)
                         data.pop('style', None)
@@ -1064,6 +1065,8 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
             with np.load(path.with_suffix('.style.npz'), allow_pickle=False) as archive:
                 reference_rgb, start_lab, goal = archive['reference'], archive['start'], archive['target']
                 ref_alpha = {k[4:]: archive[k] for k in archive.files if k.startswith('ref_')} or None
+            # Kept apart from the compressed archive: rewriting that every round cost ~3 s.
+            np.save(path.with_suffix('.current.npy'), cur_lab.astype(np.float32))
             current_alpha = usable_regions(current_regions(data)['regions'], cur_lab.shape[:2])
             ref_alpha = usable_regions(ref_alpha, reference_rgb.shape[:2])
             if cur_lab.shape != goal.shape:
@@ -1140,6 +1143,7 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
             result['elapsed_s'] = round(time.monotonic() - started, 1)
             data['style']['last_compare_at'] = time.time()
             data['style']['rounds'].append(history)
+            data['style']['compare_settings'] = current
             if first and data.get('restart_pending'):
                 data.setdefault('deleted_region_masks_log', []).extend(data.pop('restart_pending'))
             save_session(path, data)
@@ -1150,6 +1154,107 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
             if deleted:
                 result['error']['deleted_region_masks'] = deleted
             return result
+        finally:
+            if render_path:
+                render_path.unlink(missing_ok=True)
+
+
+@server.tool()
+async def style_draft() -> dict:
+    """Apply one bounded WB and colour grading draft toward the frozen style target."""
+    if operation_lock.locked() or pending_render is not None:
+        return error(BridgeError('BUSY'))
+    render_path = None
+    async with operation_lock:
+        try:
+            info = await bridge.call('ping')
+            photo = await selected()
+            check_style_pin(info, photo)
+            if not info.get('catalog_allowed'):
+                raise BridgeError('CATALOG_NOT_ALLOWED')
+            found = session.latest_style_open(info['catalog_path'], photo['photo_id'])
+            if not found or not session.live_style(found[1], time.time()) or found[1]['style'].get('in_progress'):
+                raise BridgeError('NO_STYLE_SESSION')
+            path, data = found
+            state = data['style']
+            if state.get('draft_stage') == state['stage']:
+                raise BridgeError('DRAFT_ALREADY_DONE')
+            if state['round'] not in (0, 1):
+                raise BridgeError('INVALID_ARGUMENT', hint='style_draft only runs right after round 0 or 1.')
+            current = await bridge.call('get_settings', photo_id=photo['photo_id'])
+            if session.differences(current, state.get('compare_settings', {}), bridge.keys):
+                adopt_drift(path, data, current)
+                raise BridgeError('INVALID_ARGUMENT', hint='Run style_compare after editing the photo before drafting.')
+            gains = load_gains(photo.get('process_version'))
+            cur_lab = np.load(path.with_suffix('.current.npy'), allow_pickle=False)
+            with np.load(path.with_suffix('.style.npz'), allow_pickle=False) as archive:
+                goal = archive['target']
+            alpha = usable_regions(current_regions(data)['regions'], cur_lab.shape[:2])
+            regions = style.region_weights(alpha, cur_lab.shape[:2])
+            weight = (regions.get('all', 0) + regions.get('background', 0) + regions.get('sky', 0)
+                      + .3 * regions.get('subject', 0)) * ~style._skin(cur_lab)
+            difference = goal[..., 1:3] - cur_lab[..., 1:3]
+            delta, mass = [], []
+            for lightness in L_BINS:
+                w = weight * np.exp(-.5 * ((cur_lab[..., 0] - lightness) / 8) ** 2)
+                delta.append((difference * w[..., None]).sum(axis=(0, 1)) / max(w.sum(), 1e-12))
+                mass.append(w.sum())
+            # Tones the photo lacks must not pull the fit toward "no change"; uniform tones give weight 1.
+            bin_weights = np.repeat(np.sqrt(len(mass) * np.asarray(mass) / max(sum(mass), 1e-12)), 2)
+            kind = 'raw' if photo['is_raw'] else 'non-raw'
+            values = draft_settings(delta, gains, bridge.keys, current, kind, bin_weights)
+            section = gains.get('raw' if photo['is_raw'] else 'non_raw', gains.get('sliders', {}))
+            skipped = {key: 'in_session' for key, entry in section.items() if entry.get('in_session')}
+            if not values:
+                return {'settings': {}, 'kept': False, 'status': 'draft_empty', 'skipped': skipped}
+            if len(set(data['written_keys']) | set(values)) > 25:
+                raise BridgeError('SLIDER_LIMIT', hint='The draft would exceed 25 session sliders.')
+            def zone_measure(lab):
+                rgb = lab_to_srgb(lab)
+                lab = srgb_to_lab(rgb)
+                step = 2 if min(lab.shape[:2]) >= 256 else 1
+                weights = style.region_weights(alpha, lab.shape[:2])
+                return {'zones': style.zone_stats(lab[::step, ::step],
+                        {k: v[::step, ::step] for k, v in weights.items()}, step * step)}
+            goal_measure = zone_measure(goal)
+            before_zone = style_differences(zone_measure(cur_lab), goal_measure)[1]
+            before_de = target.chroma_delta_e(cur_lab, goal, alpha)
+            previous = {key: current.get(key, bridge.keys['keys'][key]['default']) for key in values}
+            written = list(data['written_keys'])
+            state['draft_stage'] = state['stage']
+            save_session(path, data)
+            try:
+                await journaled_set(path, data, photo['photo_id'], values)
+                render_path = await preview(photo)
+                after_lab = srgb_to_lab(load_image(render_path).rgb)
+                if after_lab.shape != goal.shape:
+                    raise BridgeError('INVALID_ARGUMENT', 'Image dimensions changed; restart the style session')
+                after_zone = style_differences(zone_measure(after_lab), goal_measure)[1]
+                after_de = target.chroma_delta_e(after_lab, goal, alpha)
+                kept = bool(after_zone < before_zone and after_de['all'] < before_de['all'])
+                if not kept:
+                    await journaled_set(path, data, photo['photo_id'], previous)
+                    data['written_keys'] = written
+            except BaseException:
+                with anyio.CancelScope(shield=True):
+                    await journaled_set(path, data, photo['photo_id'], previous)
+                    # A clean rollback leaves nothing drafted, so a transient failure may retry the draft.
+                    data['written_keys'] = written
+                    state.pop('draft_stage', None)
+                    save_session(path, data)
+                raise
+            state['round'] += 1
+            history = {'round': state['round'], 'stage': state['stage'], 't': time.time(),
+                       'chroma_de': after_de if kept else before_de,
+                       'zone_distance': after_zone if kept else before_zone,
+                       'settings': {k: data['last_written_settings'].get(k) for k in data['written_keys']}}
+            state['rounds'].append(history)
+            save_session(path, data)
+            return {'settings': values, 'zone_distance': {'before': before_zone, 'after': after_zone},
+                    'chroma_de': {'before': before_de, 'after': after_de}, 'kept': kept,
+                    'status': 'draft_kept' if kept else 'draft_rejected', 'skipped': skipped}
+        except (BridgeError, ValueError, OSError, KeyError) as exc:
+            return error(exc)
         finally:
             if render_path:
                 render_path.unlink(missing_ok=True)

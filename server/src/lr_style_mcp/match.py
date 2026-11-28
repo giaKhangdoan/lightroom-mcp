@@ -76,6 +76,122 @@ def load_gains(process_version=None):
     return gains
 
 
+GRADE_ZONES = (("SplitToningShadowHue", "SplitToningShadowSaturation"),
+               ("ColorGradeMidtoneHue", "ColorGradeMidtoneSat"),
+               ("SplitToningHighlightHue", "SplitToningHighlightSaturation"))
+
+
+def grade_columns(gain_table, zones, in_session):
+    columns = []
+    for hue, sat in zones:
+        sat_gain = (np.asarray(gain_table.get(sat, {}).get("tint", np.zeros((6, 2))))
+                    if sat not in in_session else np.zeros((6, 2)))
+        hue_gain = (np.asarray(gain_table.get(hue, {}).get("tint", np.zeros((6, 2))))
+                    if hue not in in_session else np.zeros((6, 2)))
+        sat_base = gain_table.get(hue, {}).get("base", {}).get(sat, 30)
+        columns.extend((sat_gain.ravel() * 20, hue_gain.ravel() * (20 / (max(sat_base, 1) * np.pi / 180))))
+    return columns
+
+
+def rounded(key, number, table):
+    item = table[key]
+    if key.endswith("Hue"):
+        number %= 360
+    number = np.clip(number, item["min"], item["max"])
+    result = float(np.clip(item["min"] + round((number - item["min"]) / item["step"]) * item["step"],
+                           item["min"], item["max"]))
+    return result % 360 if key.endswith("Hue") else result
+
+
+def bounded_fit(matrix, delta, weights, regularization, lower, upper):
+    count = matrix.shape[1]
+    return lsq_linear(np.vstack((matrix * weights[:, None], regularization * np.eye(count))),
+                      np.r_[delta * weights, np.zeros(count)], bounds=(lower, upper)).x
+
+
+def limited_grade(key, target, item, origin):
+    radius = 0.1 * (item["max"] - item["min"])
+    delta = (target - origin + 180) % 360 - 180 if key.endswith("Hue") else target - origin
+    result = origin + np.clip(delta, -radius, radius)
+    return result % 360 if key.endswith("Hue") else result
+
+
+def draft_settings(delta, gains, keys, start, kind, weights=None):
+    table = keys.get("keys", keys)
+    gain_table = gains.get("raw" if kind == "raw" else "non_raw", gains.get("sliders", {}))
+    in_session = {key for key, entry in gain_table.items() if entry.get("in_session")}
+    wb = ("Temperature", "Tint") if kind == "raw" else ("IncrementalTemperature", "IncrementalTint")
+    wb = [key for key in wb if key in table and key in gain_table and key not in in_session]
+    zones = [pair for pair in GRADE_ZONES if all(k in table and k in gain_table and k not in in_session
+                                                  for k in pair)
+             and start.get(pair[1], table[pair[1]]["default"]) <= 25]
+    columns, lower, upper = [], [], []
+    for key in wb:
+        origin = start.get(key, table[key]["default"])
+        column = np.asarray(gain_table[key]["tint"]).ravel()
+        if key == "Temperature":
+            column = column * -(origin ** 2) / 1e6
+            # The calibrated incremental range is expressed in mireds on the RAW temperature axis.
+            coord = 1e6 / origin
+            low, high = max(1e6 / table[key]["max"], coord - 15), min(1e6 / table[key]["min"], coord + 15)
+        else:
+            coord = origin
+            radius = 12 if key.endswith("Tint") else 15
+            low, high = max(table[key]["min"], coord - radius), min(table[key]["max"], coord + radius)
+        columns.append(column)
+        lower.append(low - coord)
+        upper.append(high - coord)
+    balance = "SplitToningBalance"
+    use_balance = (balance in table and balance in gain_table and balance not in in_session
+                   and any(start.get(sat, table[sat]["default"]) > 0 for _, sat in zones))
+    if use_balance:
+        origin = start.get(balance, table[balance]["default"])
+        columns.append(np.asarray(gain_table[balance]["tint"]).ravel())
+        lower.append(max(table[balance]["min"] - origin, -30))
+        upper.append(min(table[balance]["max"] - origin, 30))
+    columns.extend(grade_columns(gain_table, zones, in_session))
+    for hue, sat in zones:
+        extent = min(25, table[sat]["max"]) / 20
+        lower.extend((-extent, -extent))
+        upper.extend((extent, extent))
+    if not columns:
+        return {}
+    matrix = np.column_stack(columns)
+    weights = np.ones(12) if weights is None else np.asarray(weights, dtype=float)
+    fit = bounded_fit(matrix, np.asarray(delta).ravel(), weights, 0.5, lower, upper)
+    result = {}
+    for key, change in zip(wb, fit):
+        origin = start.get(key, table[key]["default"])
+        value = 1e6 / (1e6 / origin + change) if key == "Temperature" else origin + change
+        value = rounded(key, value, table)
+        if abs(value - origin) >= 2:
+            result[key] = value
+    if use_balance:
+        origin = start.get(balance, table[balance]["default"])
+        value = rounded(balance, limited_grade(balance, origin + fit[len(wb)], table[balance], origin)
+                        if origin != table[balance]["default"] else origin + fit[len(wb)], table)
+        if abs(value - origin) >= 2:
+            result[balance] = value
+    for index, (hue, sat) in enumerate(zones):
+        old_hue = start.get(hue, table[hue]["default"])
+        old_sat = start.get(sat, table[sat]["default"])
+        offset = len(wb) + int(use_balance) + 2 * index
+        a, b = fit[offset:offset + 2] * 20
+        a += old_sat * np.cos(np.deg2rad(old_hue))
+        b += old_sat * np.sin(np.deg2rad(old_hue))
+        amount = min(np.hypot(a, b), 25)
+        angle = np.degrees(np.arctan2(b, a)) % 360
+        if old_sat != table[sat]["default"]:
+            amount = limited_grade(sat, amount, table[sat], old_sat)
+        if old_hue != table[hue]["default"]:
+            angle = limited_grade(hue, angle, table[hue], old_hue)
+        amount, angle = rounded(sat, amount, table), rounded(hue, angle, table)
+        if abs(amount - old_sat) >= 2:
+            result[sat] = amount
+        if amount and abs((angle - old_hue + 180) % 360 - 180) >= 2:
+            result[hue] = angle
+    return result
+
 class StopMatch(Exception):
     pass
 
@@ -157,14 +273,8 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
                  * anchor(settings, key) for key in free_options] +
                 [_barrier(key, value(settings, key), table[key], value(start, key)) for key in free_options])
 
-    def rounded(key, number):
-        item = table[key]
-        if key.endswith("Hue"):
-            number = number % 360
-        number = np.clip(number, item["min"], item["max"])
-        result = float(np.clip(item["min"] + round((number - item["min"]) / item["step"]) * item["step"],
-                               item["min"], item["max"]))
-        return result % 360 if key.endswith("Hue") else result
+    def round_setting(key, number):
+        return rounded(key, number, table)
 
     def score(fp):
         mask = ref_fp.tint_valid & (ref_fp.tint_confidence > 0)
@@ -298,8 +408,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
         delta = (target - origin + 180) % 360 - 180 if key.endswith("Hue") else target - origin
         if abs(delta) > radius:
             radius_warning(key)
-        result = origin + np.clip(delta, -radius, radius)
-        return result % 360 if key.endswith("Hue") else result
+        return limited_grade(key, target, item, origin)
     free = [temp, tint, *(sat for _, sat in zones), *(hue for hue, _ in zones),
             "SplitToningBalance", "ColorGradeBlending"]
     if brightness == "match":
@@ -331,9 +440,9 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
                     mired = 1e6 / value(settings, key)
                     mired = np.clip(mired + 0.1 * (1e6 / item["min"] - 1e6 / item["max"]),
                                     1e6 / item["max"], 1e6 / item["min"])
-                    probe[key] = rounded(key, 1e6 / mired)
+                    probe[key] = round_setting(key, 1e6 / mired)
                 else:
-                    probe[key] = rounded(key, value(settings, key) + 0.1 * (item["max"] - item["min"]))
+                    probe[key] = round_setting(key, value(settings, key) + 0.1 * (item["max"] - item["min"]))
         probed = run(probe, update_best=params["global_tint_weight"] == 1)
         candidates = []
         gain_table = gains.get("sliders", {})
@@ -375,15 +484,14 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
                     low, high = 1e6 / high, 1e6 / low
                 lower_wb.append(low - wb_coordinate(start, key))
                 upper_wb.append(high - wb_coordinate(start, key))
-            fit_wb = lsq_linear(np.vstack((wb * weights[:, None], 0.01 * np.eye(len(wb_keys)))),
-                                np.r_[delta * weights, np.zeros(len(wb_keys))], bounds=(lower_wb, upper_wb)).x
+            fit_wb = bounded_fit(wb, delta, weights, 0.01, lower_wb, upper_wb)
             wb_settings = dict(start)
             for key, change in zip(wb_keys, fit_wb):
                 target = wb_coordinate(start, key) + change
                 if key == "Temperature":
                     target = 1e6 / target
                 if abs(target - value(start, key)) >= 5:
-                    wb_settings[key] = rounded(key, target)
+                    wb_settings[key] = round_setting(key, target)
             if wb_settings != start:
                 run(wb_settings)
         settings, baseline = dict(best[1]), best[2]
@@ -391,7 +499,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
             stage = "brightness"
             free = ["Exposure2012"]
             exposure = dict(settings)
-            exposure["Exposure2012"] = rounded("Exposure2012", value(start, "Exposure2012") +
+            exposure["Exposure2012"] = round_setting("Exposure2012", value(start, "Exposure2012") +
                                                 np.clip((ref_fp.median_l - baseline.median_l) / 15, -1, 1))
             if exposure != settings:
                 run(exposure)
@@ -418,26 +526,17 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
         weights = np.repeat(np.sqrt(bin_weights * ref_fp.tint_confidence * baseline.tint_confidence), 2) * valid
         pair_weights = baseline.tint_confidence * valid.reshape(6, 2)[:, 0]
         delta = tint_delta(ref_fp, baseline, valid.reshape(6, 2)[:, 0], params["global_tint_weight"]).ravel()
-        columns = []
-        for hue, sat in zones:
-            sat_gain = (np.asarray(gain_table.get(sat, {}).get("tint", np.zeros((6, 2))))
-                        if sat not in in_session else np.zeros((6, 2)))
-            hue_gain = (np.asarray(gain_table.get(hue, {}).get("tint", np.zeros((6, 2))))
-                        if hue not in in_session else np.zeros((6, 2)))
-            sat_base = gain_table.get(hue, {}).get("base", {}).get(sat, 30)
-            columns.extend((sat_gain.ravel() * 20, hue_gain.ravel() * (20 / (max(sat_base, 1) * np.pi / 180))))
+        columns = grade_columns(gain_table, zones, in_session)
         matrix = np.column_stack([relative_tint(column.reshape(6, 2), pair_weights,
                                                 params["global_tint_weight"]).ravel() for column in columns])
         active = weights > 0
         if np.any(active) and np.linalg.norm(delta[active]) >= noise_floor:
-            weighted = matrix * weights[:, None]
             lower, upper = [], []
             for _, sat in zones:
                 extent = _interior(sat, table[sat]["max"], table[sat], value(start, sat)) / 20
                 lower.extend((-extent, -extent))
                 upper.extend((extent, extent))
-            fit = lsq_linear(np.vstack((weighted, 0.5 * np.eye(matrix.shape[1]))),
-                             np.r_[delta * weights, np.zeros(matrix.shape[1])], bounds=(lower, upper)).x
+            fit = bounded_fit(matrix, delta, weights, 0.5, lower, upper)
             for index, (hue, sat) in enumerate(zones):
                 a, b = fit[2 * index:2 * index + 2] * 20
                 old_hue = np.deg2rad(value(settings, hue))
@@ -466,7 +565,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
                         parts = raw_value.replace(",", " ").split()
                     else:
                         parts = raw_value
-                    curve = [rounded(key, float(part)) for part in parts]
+                    curve = [round_setting(key, float(part)) for part in parts]
                 except (ValueError, TypeError):
                     continue
                 if len(curve) < 4 or len(curve) % 2 or any(a >= b for a, b in zip(curve[::2], curve[2::2])):
@@ -485,7 +584,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
             if abs(change) >= 5:
                 candidates.append((abs(change), key, float(raw_value)))
                 fixed_crs.add(key)
-                crs_values[key] = rounded(key, float(raw_value))
+                crs_values[key] = round_setting(key, float(raw_value))
         selected = set()
         reserved = sum(value(settings, key) != value(start, key) for key in (temp, tint, "Exposure2012")
                        if key in table and key not in free)
@@ -496,14 +595,14 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
             selected |= group
             if isinstance(target, tuple):
                 angle, sat, amount = target
-                settings[key] = rounded(key, grade_limit(key, angle))
-                settings[sat] = rounded(sat, _interior(sat, grade_limit(sat, amount), table[sat], value(start, sat)))
+                settings[key] = round_setting(key, grade_limit(key, angle))
+                settings[sat] = round_setting(sat, _interior(sat, grade_limit(sat, amount), table[sat], value(start, sat)))
                 continue
             if isinstance(target, list):
                 settings[key] = target
                 continue
             target = grade_limit(key, target)
-            settings[key] = rounded(key, _interior(key, target, table[key], value(start, key))
+            settings[key] = round_setting(key, _interior(key, target, table[key], value(start, key))
                                     if key not in crs_values else target)
         fixed_crs &= selected
         settings.update({key: crs_values[key] for key in fixed_crs})
@@ -563,7 +662,7 @@ def match(ref_fp, evaluate, user_start, gains, keys, brightness, deadline, kind,
                         number = (value(start, key) + number) % 360
                     elif key == "Temperature":
                         number = 1e6 / number
-                    result[key] = rounded(key, number)
+                    result[key] = round_setting(key, number)
                 return result
             def objective(x):
                 current = unpack(x)

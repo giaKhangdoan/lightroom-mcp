@@ -219,12 +219,15 @@ def test_every_mcp_tool_respects_mask_write_boundary(backend, monkeypatch, tmp_p
         await app.server.call_tool('mask_delete', {'mask_id': ident})
         await app.server.call_tool('add_light', {'kind': 'radial', 'x': .25, 'y': .25})
         await app.server.call_tool('revert_last', {})
-        names = set(calls) | {'mask_set', 'mask_delete', 'add_light', 'revert_last', 'style_compare'}
+        names = set(calls) | {'mask_set', 'mask_delete', 'add_light', 'revert_last', 'style_compare',
+                              'style_draft'}
         assert {tool.name for tool in await app.server.list_tools()} == names
         writes = [(cmd, args) for cmd, args in backend.commands if cmd == 'masks_write']
         assert len(writes) == 2 and 'append' in writes[0][1] and 'replace' in writes[1][1]
         result = await app.server.call_tool('style_compare', {'reference_path': str(path)})
         assert not result.is_error and result.content[0].type == 'image'
+        result = await app.server.call_tool('style_draft', {})
+        assert 'error' not in json.loads(result.content[0].text)
         for cmd, args in backend.commands:
             assert 'MaskGroupBasedCorrections' not in args.get('settings', {})
             if cmd == 'masks_write':

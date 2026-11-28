@@ -328,12 +328,44 @@ def summary(pairs, root=EVAL):
     return criteria
 
 
+async def draft(pairs, root=EVAL):
+    from lr_style_mcp import server as app
+    lines = []
+    try:
+        for pair in pairs:
+            input(f"Select {pair['photo']} in Develop, then press Enter: ")
+            photo = await app.selected()
+            if photo['file_name'].casefold() != pair['photo'].casefold():
+                raise ValueError(f"selected photo is {photo['file_name']!r}, expected {pair['photo']!r}")
+            try:
+                result = await app.style_compare(str(reference_path(pair)), restart=True,
+                                                 brightness=pair['brightness'])
+                if not isinstance(result, list):
+                    raise ValueError(str(result))
+                result = await app.style_draft()
+                if 'error' in result:
+                    raise ValueError(str(result))
+                distance = result['zone_distance']
+                lines.append(f"| {pair['id']} | {distance['before']:.3f} | {distance['after']:.3f} | "
+                             f"{result['kept']} |")
+                with (root / 'results.md').open('a', encoding='utf-8') as stream:
+                    if len(lines) == 1:
+                        stream.write('\n### draft\n\n| Pair | Before | After | Kept |\n|---|---:|---:|---|\n')
+                    stream.write(lines[-1] + '\n')
+            finally:
+                reverted = await app.revert_last(confirm=True)
+                if reverted.get('restored') != '100%':
+                    raise ValueError(f'revert failed: {reverted}')
+    finally:
+        await app.bridge.close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('check'); cap = sub.add_parser('capture')
     cap.add_argument('pair'); cap.add_argument('method', choices=('before', 'old', 'new'))
-    sub.add_parser('blind'); sub.add_parser('summary')
+    sub.add_parser('blind'); sub.add_parser('summary'); sub.add_parser('draft')
     args = parser.parse_args()
     try:
         pairs = read(EVAL / 'pairs.json')
@@ -345,6 +377,8 @@ def main():
             if pair is None:
                 raise ValueError(f'unknown pair: {args.pair}')
             asyncio.run(capture(pair, args.method))
+        elif args.command == 'draft':
+            asyncio.run(draft(pairs))
         elif args.command == 'blind':
             print(f'Scoring sheet: {blind(pairs)}')
         elif args.command == 'summary':

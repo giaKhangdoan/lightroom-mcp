@@ -297,3 +297,32 @@ def test_make_refs_import_preserves_pillow_limit(monkeypatch):
     monkeypatch.setattr(Image, 'MAX_IMAGE_PIXELS', 12345)
     importlib.reload(eval_tool.make_refs)
     assert Image.MAX_IMAGE_PIXELS == 12345
+
+
+def test_draft_eval_records_and_reverts(pairs, tmp_path, monkeypatch):
+    import asyncio
+    from lr_style_mcp import server as app
+
+    calls = []
+    async def selected():
+        return {'file_name': pairs[0]['photo']}
+    async def compare(*args, **kwargs):
+        calls.append('compare')
+        return [object()]
+    async def draft():
+        calls.append('draft')
+        return {'zone_distance': {'before': 4, 'after': 2}, 'kept': True}
+    async def revert(confirm):
+        calls.append(('revert', confirm))
+        return {'restored': '100%'}
+    async def close():
+        calls.append('close')
+    monkeypatch.setattr('builtins.input', lambda _: '')
+    monkeypatch.setattr(app, 'selected', selected)
+    monkeypatch.setattr(app, 'style_compare', compare)
+    monkeypatch.setattr(app, 'style_draft', draft)
+    monkeypatch.setattr(app, 'revert_last', revert)
+    monkeypatch.setattr(app.bridge, 'close', close)
+    asyncio.run(eval_tool.draft(pairs[:1], tmp_path))
+    assert calls == ['compare', 'draft', ('revert', True), 'close']
+    assert '| 0 | 4.000 | 2.000 | True |' in (tmp_path / 'results.md').read_text(encoding='utf-8')

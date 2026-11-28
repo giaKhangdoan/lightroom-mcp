@@ -53,3 +53,10 @@ sau khi chạy đánh giá. Mẫu 5 cặp chấm điểm nhỏ; một cặp làm
 - Nhận xét của Codex: phong cách mẫu là chân dung tối, tương phản cao, tách chủ thể khỏi nền; khác biệt lớn nhất
   là khung hình và ánh sáng (chỉnh toàn ảnh không làm được), về màu thì ảnh hiện tại bão hoà hơn.
 - Hệ quả cho phase 20: ~1,5 phút và ~14K token mỗi vòng → 10 phút ≈ 6 vòng; ngân sách ngữ cảnh đủ cho ~10 vòng.
+
+### ref-style draft (phase 19)
+
+2026-11-28, LrC 13.0.1, ảnh `d14_1.jpg`, mẫu `14.jpg` (`test_draft.py -m lr`):
+- `style_draft` 2,2 s, giữ bản nháp (5 slider Color Grading, saturation 5, không đụng WB/Exposure).
+- `zone_distance` 1,61 → 0,47 (−71%); `chroma_de` toàn ảnh 1,82 → 0,94 (chủ thể 1,59 → 1,08; nền 1,84 → 0,92).
+- `revert_last` khôi phục 100% slider và mask. Chưa đo trên 5 cặp ảnh thật (để phase 22).

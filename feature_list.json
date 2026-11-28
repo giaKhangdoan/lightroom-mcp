@@ -181,9 +181,9 @@
   },
   {
     "id": "phase-19-style-draft",
-    "title": "Bản nháp đầu bằng gains (P1, CHỜ NGƯỜI DÙNG XÁC NHẬN)",
-    "status": "not_started",
-    "evidence": "",
+    "title": "Bản nháp đầu bằng gains (P1)",
+    "status": "passing",
+    "evidence": "2026-11-28 LrC 13.0.1, d14_1.jpg + 14.jpg: test_draft.py -m lr pass; draft 2,2 s, kept, zone_distance 1,61→0,47, chroma_de 1,82→0,94, revert 100%. Fake: test_draft.py 6 pass.",
     "user_visible_behavior": "Gánh cho Codex phần dễ dao động nhất — WB và Color Grading toàn ảnh — bằng một lần giải bình phương tối thiểu có biên trên hệ số đã đo (`calibration/gains-pv6.json`), đích là ảnh đích đã đóng băng; một render kiểm; tệ hơn thì trả lại như trước bản nháp. Không có DFO-LS, không vòng lặp render.",
     "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-19-style-draft.md",
     "notes": "Covers stories: US1 (bớt vòng, ≤ 10 phút).",

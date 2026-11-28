@@ -63,3 +63,4 @@ Phase 18 (phiên phong cách, ảnh đích đóng băng, `zone_distance`).
 
 - Gains đo trên ô trung tính; pixel đậm màu phản ứng khác → bản nháp lệch. Đã giảm bằng biên nhỏ + render kiểm + bỏ khi tệ hơn.
 - Hue grading phi tuyến; dùng đúng cách `match.py` đang xử lý hue/sat, không tự nghĩ cách mới.
+- 2026-11-28: gains RAW `Temperature`/`Tint` đánh dấu `in_session` (chart không RAW), nên với ảnh RAW bản nháp chỉ chỉnh Color Grading và báo `skipped`; WB RAW để Codex tự chỉnh ở các vòng sau. Ảnh thử hiện là JPEG.
