@@ -152,8 +152,8 @@
   {
     "id": "phase-16-region-render",
     "title": "Lệnh plugin `region_render` (tạm chọn ảnh mẫu, mask, render, dọn, khôi phục)",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-28 LrC 13.0.1 plugin 0.5.9: test_real_reference_regions passed — 14.jpg 11,4–12,3 s (lượt đầu 17,9 s), 13.jpg 10,5–12,4 s (lượt đầu 16,8 s), Subject+Sky 22–23 s, 10/10 khôi phục đúng ảnh và ảnh mẫu không còn mask, fail_after='mask' sạch sau 4 s; test_real_user_regions: không mask sót sau 2 lượt chèn lỗi, 7,9 s ấm / 16 s lạnh; bấm ảnh B giữa chừng passed. Sửa khi smoke: settle sau đổi ảnh, thử lại Subject, xoá mask qua controller + chờ 3 s.",
     "user_visible_behavior": "Một lệnh plugin duy nhất tạo các render cần cho bản đồ vùng (FR-02), cho cả ảnh mẫu (cần tạm chọn) và ảnh người dùng (đã được chọn). Mọi bước khôi phục — xoá mask tạm trên ảnh mẫu, trả settings ảnh mẫu về như cũ, chọn lại ảnh người dùng — chạy trong `pcall`/finally phía Lua, nên server chết hay lỗi ",
     "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-16-region-render.md",
     "notes": "Covers stories: US4 (vùng ảnh mẫu), US5 (mask trên ảnh người dùng vẫn hoàn tác được).",
