@@ -217,11 +217,19 @@ return function(commands, h)
             end
             result.renders.base = timed('base_render', render)
             for index, kind in ipairs(regions) do
-                local made, mask = tasks.pcall(function()
-                    return timed(kind .. '_create', function()
-                        return commands.mask_create({photo_id = args.photo_id, kind = kind}, allowed)
+                local function create()
+                    return tasks.pcall(function()
+                        return timed(kind .. '_create', function()
+                            return commands.mask_create({photo_id = args.photo_id, kind = kind}, allowed)
+                        end)
                     end)
-                end)
+                end
+                local made, mask = create()
+                -- Real LR: the first AI subject request after a restart/photo switch can time out; retry once.
+                if not made and kind == 'subject' and type(mask) == 'table' and mask.code == 'NO_DETECTION' then
+                    timings.subject_retry = 1
+                    made, mask = create()
+                end
                 if not made and type(mask) == 'table' and mask.code == 'NO_DETECTION' then
                     result.detected[kind] = false
                 elseif not made then error(mask, 0)
@@ -282,7 +290,8 @@ return function(commands, h)
                         end
                         if #unwanted == 0 then
                             absentSince = absentSince or date.currentTime()
-                            if date.currentTime() - absentSince >= 3 then return end
+                            -- Only a failed run can have an unconfirmed controller commit that resurrects masks.
+                            if date.currentTime() - absentSince >= (ok and 0 or 3) then return end
                         else
                             absentSince = nil
                             for _, maskId in ipairs(unwanted) do
