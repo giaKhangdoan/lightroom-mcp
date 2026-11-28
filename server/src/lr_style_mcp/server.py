@@ -918,6 +918,38 @@ def sensor_point(x, y, settings):
             cy + (x-cx)*math.sin(angle) + (y-cy)*math.cos(angle))
 
 
+def gradient_component(kind, x, y, size, angle, feather, settings):
+    sx, sy = sensor_point(x, y, settings)
+    component = {'MaskID': str(uuid.uuid4()).upper(), 'MaskSyncID': uuid.uuid4().hex.upper(),
+                 'MaskName': 'Gradient', 'MaskActive': True, 'MaskInverted': False,
+                 'MaskValue': 1, 'MaskBlendMode': 0}
+    radians = math.radians(angle)
+    dx, dy = math.cos(radians), math.sin(radians)
+    if kind == 'radial' and not settings.get('CropAngle'):
+        # Axis-aligned box with Angle=0 is the form spike D1 proved; orientation/crop map axes onto axes.
+        xs, ys = zip(*(sensor_point(px, py, settings) for px, py in
+                       ((x - size/2, y), (x + size/2, y), (x, y - size/2), (x, y + size/2))))
+        component.update(What='Mask/CircularGradient', Left=min(xs), Right=max(xs), Top=min(ys),
+                         Bottom=max(ys), Angle=0, Feather=feather, Midpoint=50, Roundness=0,
+                         Flipped=False, Version=2)
+    elif kind == 'radial':
+        ax, ay = sensor_point(x + dx*size/2, y + dy*size/2, settings)
+        bx, by = sensor_point(x - dy*size/2, y + dx*size/2, settings)
+        a = np.array([[ax-sx, bx-sx], [ay-sy, by-sy]])
+        eigenvalues, vectors = np.linalg.eigh(a @ a.T)
+        radius_y, radius_x = np.sqrt(np.maximum(eigenvalues, 0))
+        theta = math.degrees(math.atan2(vectors[1, 1], vectors[0, 1]))
+        component.update(What='Mask/CircularGradient', Left=sx-radius_x, Right=sx+radius_x,
+                         Top=sy-radius_y, Bottom=sy+radius_y, Angle=theta, Feather=feather,
+                         Midpoint=50, Roundness=0, Flipped=False, Version=2)
+    else:
+        width = size * max(feather / 100, .01)
+        full_x, full_y = sensor_point(x-dx*width/2, y-dy*width/2, settings)
+        zero_x, zero_y = sensor_point(x+dx*width/2, y+dy*width/2, settings)
+        component.update(What='Mask/Gradient', FullX=full_x, FullY=full_y, ZeroX=zero_x, ZeroY=zero_y)
+    return component
+
+
 @server.tool()
 async def add_light(kind: str, x: float, y: float, size: float = .2, angle: float = 0,
                     feather: float = 50, exposure: float = 0, temp: float = 0, tint: float = 0) -> dict:
@@ -945,33 +977,7 @@ async def add_light(kind: str, x: float, y: float, size: float = .2, angle: floa
             settings = data['last_written_settings']
             sx, sy = sensor_point(x, y, settings)
             ident = str(uuid.uuid4()).upper()
-            component = {'MaskID': str(uuid.uuid4()).upper(), 'MaskSyncID': uuid.uuid4().hex.upper(),
-                         'MaskName': 'Gradient', 'MaskActive': True, 'MaskInverted': False,
-                         'MaskValue': 1, 'MaskBlendMode': 0}
-            radians = math.radians(angle)
-            dx, dy = math.cos(radians), math.sin(radians)
-            if kind == 'radial' and not settings.get('CropAngle'):
-                # Axis-aligned box with Angle=0 is the form spike D1 proved; orientation/crop map axes onto axes.
-                xs, ys = zip(*(sensor_point(px, py, settings) for px, py in
-                               ((x - size/2, y), (x + size/2, y), (x, y - size/2), (x, y + size/2))))
-                component.update(What='Mask/CircularGradient', Left=min(xs), Right=max(xs), Top=min(ys),
-                                 Bottom=max(ys), Angle=0, Feather=feather, Midpoint=50, Roundness=0,
-                                 Flipped=False, Version=2)
-            elif kind == 'radial':
-                ax, ay = sensor_point(x + dx*size/2, y + dy*size/2, settings)
-                bx, by = sensor_point(x - dy*size/2, y + dx*size/2, settings)
-                a = np.array([[ax-sx, bx-sx], [ay-sy, by-sy]])
-                eigenvalues, vectors = np.linalg.eigh(a @ a.T)
-                radius_y, radius_x = np.sqrt(np.maximum(eigenvalues, 0))
-                theta = math.degrees(math.atan2(vectors[1, 1], vectors[0, 1]))
-                component.update(What='Mask/CircularGradient', Left=sx-radius_x, Right=sx+radius_x,
-                                 Top=sy-radius_y, Bottom=sy+radius_y, Angle=theta, Feather=feather,
-                                 Midpoint=50, Roundness=0, Flipped=False, Version=2)
-            else:
-                width = size * max(feather / 100, .01)
-                full_x, full_y = sensor_point(x-dx*width/2, y-dy*width/2, settings)
-                zero_x, zero_y = sensor_point(x+dx*width/2, y+dy*width/2, settings)
-                component.update(What='Mask/Gradient', FullX=full_x, FullY=full_y, ZeroX=zero_x, ZeroY=zero_y)
+            component = gradient_component(kind, x, y, size, angle, feather, settings)
             entry = {'What': 'Correction', 'CorrectionID': ident, 'CorrectionSyncID': uuid.uuid4().hex.upper(),
                      'CorrectionName': 'Light', 'CorrectionActive': True, 'CorrectionAmount': 1,
                      'CorrectionMasks': [component]}
@@ -1014,7 +1020,8 @@ def range_component(kind, lab, sx, sy, refine, offset=0.):
             'PointModels': [f'{min(max(c1 + offset, 0), 1):.6f} {c2:.6f} {c3:.6f} {sx:.6f} {sy:.6f} 0']})
     else:
         centre = float(np.clip(lab[0] / 100 + offset, 0, 1))
-        full, soft = .1 + .25 * (refine - 50) / 100, .25
+        # LumRange is L*/100 (chart spike 2026-11-29); refine 50 selects about +-10 L* around the sample.
+        full, soft = .05 * max(refine, 1) / 50, .05 * max(refine, 1) / 50
         points = [centre - full - soft, centre - full, centre + full, centre + full + soft]
         component.update(MaskName='Luminance Range', CorrectionRangeMask={
             'Type': 2, 'Version': 3, 'SampleType': 0, 'Invert': False,
@@ -1024,11 +1031,23 @@ def range_component(kind, lab, sx, sy, refine, offset=0.):
 
 
 @server.tool()
-async def mask_range(kind: str, x: float, y: float, refine: float = 50) -> dict:
-    """Create a Color Range or Luminance Range mask sampled at display point (x, y), e.g. the floor or a
-    column, then set its look with mask_set. Returns how much of the image it selects (check the result)."""
-    if kind not in ('color', 'luminance') or not number_in(x, 0, 1) or not number_in(y, 0, 1)             or not number_in(refine, 0, 100):
-        return error(BridgeError('INVALID_ARGUMENT', 'kind color|luminance, x/y 0..1, refine 0..100'))
+async def mask_range(kind: str, x: float, y: float, refine: float = 50, within: dict | None = None):
+    """Create a Color Range or Luminance Range mask sampled at display point (x, y), e.g. the floor, then set
+    its look with mask_set. Objects of the same colour are selected together; to keep only one area pass
+    within={'kind': 'linear'|'radial', 'x', 'y', 'size', 'angle', 'feather'} (linear: the full side is opposite
+    the angle, so angle -90 keeps what is below y). Returns a red overlay of the selection: look at it."""
+    within = dict(within or {})
+    region = within and {'kind': within.get('kind'), 'x': within.get('x'), 'y': within.get('y'),
+                         'size': within.get('size', .4), 'angle': within.get('angle', -90),
+                         'feather': within.get('feather', 50)}
+    if (kind not in ('color', 'luminance') or not number_in(x, 0, 1) or not number_in(y, 0, 1)
+            or not number_in(refine, 0, 100)
+            or region and (region['kind'] not in ('linear', 'radial') or not number_in(region['x'], 0, 1)
+                           or not number_in(region['y'], 0, 1) or not number_in(region['size'], .001, 2)
+                           or not number_in(region['angle'], -360, 360)
+                           or not number_in(region['feather'], 0, 100))):
+        return error(BridgeError('INVALID_ARGUMENT', 'kind color|luminance, x/y 0..1, refine 0..100, '
+                                 'within {kind linear|radial, x, y, size, angle, feather}'))
     if operation_lock.locked() or pending_render is not None:
         return error(BridgeError('BUSY'))
     async with operation_lock:
@@ -1056,11 +1075,19 @@ async def mask_range(kind: str, x: float, y: float, refine: float = 50) -> dict:
             data['masks_touched'] = True
             save_session(path, data)
 
+            limit = None
+            if region:
+                # LR has no intersect mode: A within B is stored as A minus inverted B (spike 2026-11-29).
+                limit = gradient_component(region['kind'], region['x'], region['y'], region['size'],
+                                           region['angle'], region['feather'], data['last_written_settings'])
+                limit.update(MaskBlendMode=1, MaskValue=0, MaskInverted=True)
+
             def entry(component, probe):
                 # A strong temporary darkening makes the selection measurable; it is removed before returning.
                 value = {'What': 'Correction', 'CorrectionID': ident, 'CorrectionSyncID': uuid.uuid4().hex.upper(),
                          'CorrectionName': component['MaskName'], 'CorrectionActive': True, 'CorrectionAmount': 1,
-                         'CorrectionReferenceX': sx, 'CorrectionReferenceY': sy, 'CorrectionMasks': [component]}
+                         'CorrectionReferenceX': sx, 'CorrectionReferenceY': sy,
+                         'CorrectionMasks': [component] + ([limit] if limit else [])}
                 if probe:
                     value['LocalExposure2012'] = -.5
                 return value
@@ -1099,10 +1126,10 @@ async def mask_range(kind: str, x: float, y: float, refine: float = 50) -> dict:
                     result = {'at_point': round(at_point, 2),
                               'selected_pct': round(float((selected_map > .5).mean()) * 100, 1)}
                     if best is None or at_point > best[1]['at_point']:
-                        best = (component, result)
+                        best = (component, result, selected_map)
                     if at_point >= .6:
                         break
-                component, coverage = best
+                component, coverage, selected_map = best
                 await write(component, False)
             except BaseException:
                 with anyio.CancelScope(shield=True):
@@ -1112,9 +1139,16 @@ async def mask_range(kind: str, x: float, y: float, refine: float = 50) -> dict:
                 raise
             data['last_written_settings'] = await stable_settings(photo['photo_id'], before)
             save_session(path, data)
-            return {'mask_id': ident, 'kind': kind, 'sample_lab': [round(float(v), 1) for v in lab], **coverage,
-                    'hint': None if coverage['at_point'] >= .6 else
-                    'The sampled point is weakly selected; try another point or a higher refine.'}
+            result = {'mask_id': ident, 'kind': kind, 'sample_lab': [round(float(v), 1) for v in lab], **coverage,
+                      'hint': None if coverage['at_point'] >= .6 else
+                      'The sampled point is weakly selected; try another point or a higher refine.'}
+            tint = .65 * selected_map[..., None]
+            overlay = PILImage.fromarray(np.uint8(np.clip(base * (1 - tint) + tint * [1, .1, .1], 0, 1) * 255))
+            overlay.thumbnail((640, 640))
+            stream = BytesIO()
+            overlay.save(stream, format='JPEG', quality=80)
+            return [Image(data=stream.getvalue(), format='jpeg').to_image_content(),
+                    TextContent(type='text', text=json.dumps(result, ensure_ascii=False))]
         except (BridgeError, ValueError, OSError, TypeError) as exc:
             return error(exc)
         finally:

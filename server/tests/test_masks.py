@@ -1,5 +1,6 @@
 import asyncio
 import copy
+import json
 import math
 import os
 import time
@@ -555,12 +556,21 @@ def test_mask_range_creates_owned_mask_without_probe(backend, monkeypatch):
         assert (await app.mask_range('hue', .5, .5))['error']['code'] == 'INVALID_ARGUMENT'
         assert (await app.mask_range('color', 1.5, .5))['error']['code'] == 'INVALID_ARGUMENT'
         original = backend.settings.get('MaskGroupBasedCorrections', [])
-        for kind in ('color', 'luminance'):
-            result = await app.mask_range(kind, .3, .7)
-            assert result['mask_id'] and 'at_point' in result and len(result['sample_lab']) == 3, result
+        assert (await app.mask_range('color', .5, .5, within={'kind': 'oval', 'x': .5, 'y': .5})
+                )['error']['code'] == 'INVALID_ARGUMENT'
+        for kind, within in (('color', None), ('luminance', None),
+                             ('color', {'kind': 'linear', 'x': .5, 'y': .7, 'angle': -90})):
+            image, text = await app.mask_range(kind, .3, .7, within=within)
+            result = json.loads(text.text)
+            assert image.type == 'image' and result['mask_id'] and 'at_point' in result, result
+            assert len(result['sample_lab']) == 3
         masks = backend.settings['MaskGroupBasedCorrections']
         ranges = [m for m in masks if m['CorrectionMasks'][0]['What'] == 'Mask/RangeMask']
-        assert [m['CorrectionMasks'][0]['CorrectionRangeMask']['Type'] for m in ranges] == [1, 2]
+        assert [m['CorrectionMasks'][0]['CorrectionRangeMask']['Type'] for m in ranges] == [1, 2, 1]
+        # "within" is stored the way LR stores an intersection: subtract the inverted region.
+        limit = ranges[2]['CorrectionMasks'][1]
+        assert (limit['What'], limit['MaskBlendMode'], limit['MaskValue'], limit['MaskInverted']) == (
+            'Mask/Gradient', 1, 0, True)
         # The temporary darkening used to measure coverage must not stay on the photo.
         assert all('LocalExposure2012' not in m for m in ranges)
         c1, c2, c3 = app.range_sample([55, 20, 10])
@@ -586,6 +596,7 @@ def test_real_mask_range():
             for kind, x, y in (('color', .5, .93), ('color', .1, .55), ('luminance', .5, .45)):
                 started = time.monotonic()
                 result = await app.mask_range(kind, x, y)
+                result = json.loads(result[1].text) if isinstance(result, list) else result
                 made = made or 'mask_id' in result
                 print(kind, (x, y), round(time.monotonic() - started, 1), 's', result, flush=True)
                 assert 'mask_id' in result, result
