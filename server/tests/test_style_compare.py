@@ -170,8 +170,10 @@ def test_session_lifecycle_and_detail(backend, monkeypatch, tmp_path):
         data['style']['last_compare_at'] = time.time() - 31 * 60
         app.save_session(path, data)
         count = backend.region_render_count
-        result = await app.style_compare(str(reference))
-        assert json.loads(result[1].text)['round'] == 1
+        result = await app.style_compare(str(reference), detail=True)
+        compact = json.loads(result[1].text)
+        assert compact['round'] == 1 and 'zone_stats' not in compact and 'detail_note' in compact
+        assert 'subject_qc' in compact
         assert backend.region_render_count == count
         assert session.latest_style_open(backend.catalog_path, 'photo-1')[0] == path
         later_path, later = await app.open_session(backend.catalog_path, photo, backend.photos['photo-1'].copy())
@@ -698,3 +700,15 @@ def test_restart_after_region_mask_deleted_by_hand(backend, monkeypatch, tmp_pat
         assert (await app.revert_last(confirm=True))['restored'] == '100%'
         await app.bridge.close()
     asyncio.run(check())
+
+
+def test_subject_qc_flags_dark_and_soft():
+    start = np.zeros((30, 30, 3))
+    start[..., 0] = 60 + np.indices((30, 30)).sum(axis=0) % 2 * 10
+    current = start.copy()
+    current[..., 0] = 55 + (start[..., 0] - 60) * .5
+    subject = {'subject': np.ones((30, 30))}
+    qc = app.measure_subject_qc(start, current, subject)
+    assert qc['median_l_shift'] == -7.5 and qc['darker']
+    assert qc['local_contrast_ratio'] == .5 and qc['softer']
+    assert app.measure_subject_qc(start, start, None) is None

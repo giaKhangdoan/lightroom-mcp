@@ -79,10 +79,11 @@ than at the start. If `skin.ok=false`, reduce the change or `style_restore_round
 ## Iteration, limits and reporting
 
 The frozen target and `chroma_de` are hints, not a score; user feedback overrides them. Respect `STEP_LIMIT`
-(use `allowed`), `caps_hint`, `BRIGHTNESS_LOCKED`, `TOO_MANY_SLIDERS` (25) and `MASK_LIMIT` (4). Stop on
-`stop_suggested` or a satisfying card; if a later round is worse, `style_restore_round` to `best_round` (also
-after `ROUND_LIMIT`). Do not crop, rotate or delete region masks. Use `restart=true` only with the user's
-agreement; then report every `deleted_region_masks` entry. On `TARGET_CHANGED` ask the user to reselect the
+(use `allowed`), `caps_hint`, `BRIGHTNESS_LOCKED`, `TOO_MANY_SLIDERS` (25) and `MASK_LIMIT` (4). Judge the
+composite image. Never call `style_restore_round` solely because `chroma_de` or `zone_distance` rose; a bold
+style move often raises them. Restore only if `skin.ok` is false, `subject_qc.darker` or `subject_qc.softer`
+fires, or the user dislikes the result. Stop on `stop_suggested` or a satisfying card. Do not crop, rotate or
+delete region masks. Use `restart=true` only with the user's agreement; then report every `deleted_region_masks` entry. On `TARGET_CHANGED` ask the user to reselect the
 pinned photo.
 
 Report the changes with their sizes, accent decisions, rounds and time; ask for one rating and one line of

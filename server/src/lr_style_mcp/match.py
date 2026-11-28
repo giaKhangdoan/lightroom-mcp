@@ -192,6 +192,69 @@ def draft_settings(delta, gains, keys, start, kind, weights=None):
             result[hue] = angle
     return result
 
+
+def tone_curve_points(x, y, gap=24, slope=(.6, 1.6)):
+    """Curve through matched quantiles, anchored at both ends; LR flattens the curve past its end points."""
+    pairs = [(0.0, float(np.clip(y[0] - x[0], 0, 40)))]
+    for a, b in zip(np.asarray(x, float), np.asarray(y, float)):
+        if gap <= a <= 255 - gap and a - pairs[-1][0] >= gap:
+            pairs.append((a, b))
+    pairs.append((255.0, float(np.clip(255 + y[-1] - x[-1], 215, 255))))
+    out = [pairs[0]]
+    for a, b in pairs[1:]:
+        run = a - out[-1][0]
+        b = np.clip(b, out[-1][1] + slope[0] * run, out[-1][1] + slope[1] * run)
+        out.append((a, float(min(b, 255))))
+    points = [int(round(v)) for pair in out for v in pair]
+    if all(abs(a - b) < 2 for a, b in zip(points[::2], points[1::2])):
+        return []
+    return points
+
+
+def draft_tone_hsl(cur, goal, keys, start, brightness):
+    from .fingerprint import HSL_BANDS, _band_weights, _hue_degrees
+    from .imaging import lab_to_srgb
+    from .style import _skin
+
+    table = keys.get('keys', keys)
+    result = {}
+    percentiles = [2, 25, 50, 75, 98]
+    current_l = np.percentile(cur[..., 0], percentiles)
+    target_l = np.percentile(goal[..., 0], percentiles)
+    if brightness == 'keep':
+        target_l[2] = np.clip(target_l[2], current_l[2] - 3, current_l[2] + 3)
+    def encode(light):
+        light = np.clip(light, 0, 100)
+        y = np.where(light > 8, ((light + 16) / 116) ** 3, light / 903.3)
+        return np.round(255 * np.where(y <= .0031308, 12.92 * y, 1.055 * y ** (1 / 2.4) - .055))
+    points = tone_curve_points(encode(current_l), encode(target_l))
+    key = 'ToneCurvePV2012'
+    if key in table and points:
+        result[key] = points
+    hue = _hue_degrees(lab_to_srgb(cur).reshape(-1, 3)).reshape(cur.shape[:2])
+    skin = _skin(cur).any()
+    for i, (band, _) in enumerate(HSL_BANDS):
+        w = _band_weights(hue, i)
+        if w.mean() < .02:
+            continue
+        chroma = np.hypot(cur[..., 1], cur[..., 2])
+        target_chroma = np.hypot(goal[..., 1], goal[..., 2])
+        c = float(np.sum(chroma * w) / w.sum())
+        tc = float(np.sum(target_chroma * w) / w.sum())
+        dl = float(np.sum((goal[..., 0] - cur[..., 0]) * w) / w.sum())
+        for prefix, change, limit in (('SaturationAdjustment', 100 * (tc / max(c, 1e-6) - 1), 40),
+                                      ('LuminanceAdjustment', 2.5 * dl, 30)):
+            key = prefix + band
+            if key not in table:
+                continue
+            if skin and band in ('Red', 'Orange'):
+                limit = 15 if prefix.startswith('Saturation') else 10
+            origin = start.get(key, table[key]['default'])
+            value = rounded(key, origin + np.clip(change, -limit, limit), table)
+            if abs(value - origin) >= 3:
+                result[key] = value
+    return result
+
 class StopMatch(Exception):
     pass
 

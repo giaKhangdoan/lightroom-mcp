@@ -7,7 +7,7 @@ from .fingerprint import HSL_BANDS, _band_weights, _hue_degrees
 from .imaging import _lab_to_srgb_unclipped, delta_e2000, lab_to_srgb, srgb_to_lab
 from .style import MIN_AREA, MIN_PIXELS, ZONES, _skin, region_weights, zone_weights
 
-STRENGTH = 0.6
+STRENGTH = 1.0
 BAND_CAP = 0.3
 COV_REGULARIZATION = 4.0
 
@@ -47,7 +47,7 @@ def _stats(ab, weights, bands):
     return mean, cov
 
 
-def build_target(cur_lab, ref_lab, cur_regions, ref_regions, strength=STRENGTH):
+def build_target(cur_lab, ref_lab, cur_regions, ref_regions, strength=STRENGTH, brightness="keep"):
     cur_lab, ref_lab = np.asarray(cur_lab), np.asarray(ref_lab)
     cr = region_weights(cur_regions, cur_lab.shape[:2])
     rr = region_weights(ref_regions, ref_lab.shape[:2])
@@ -89,7 +89,7 @@ def build_target(cur_lab, ref_lab, cur_regions, ref_regions, strength=STRENGTH):
             active = np.flatnonzero(weight.ravel() > 0)
             change = ca[active] - mc
             change = delta + change @ (matrix - np.eye(2)).T
-            s = strength * (.5 if name == 'subject' else 1)
+            s = strength * (.6 if name == 'subject' else 1)
             scale = np.full(active.size, s, dtype=float)
             scale[skin[active]] = min(s, .3)
             scale *= np.clip(cur_lab[..., 0].ravel()[active] / 10, 0, 1)
@@ -104,13 +104,53 @@ def build_target(cur_lab, ref_lab, cur_regions, ref_regions, strength=STRENGTH):
     new_ab[skin, 1] = c[skin] * np.sin(guarded_h[skin])
     target = np.array(cur_lab, copy=True)
     target[..., 1:3] = new_ab.reshape(cur_lab.shape[:2] + (2,))
+    light_delta = np.zeros(cur_lab.shape[:2], dtype=float)
+    quantiles = {}
+    probs = np.linspace(0, 1, 101)
+    cur_order = np.argsort(cur_lab[..., 0].ravel())
+    ref_order = np.argsort(ref_lab[..., 0].ravel())
+
+    def distribution(light, weights, order):
+        values, w = light.ravel()[order], weights.ravel()[order]
+        active = w > 0
+        values, w = values[active], w[active]
+        ranks = (np.cumsum(w) - .5 * w) / w.sum()
+        return np.interp(probs, ranks, values)
+    same_light = cur_lab.shape == ref_lab.shape and np.array_equal(cur_lab[..., 0], ref_lab[..., 0])
+    for name, weight in cr.items():
+        if weight.sum() < 1e-10:
+            continue
+        rw = rr.get(name, np.zeros(ref_lab.shape[:2]))
+        if ref_regions is None or rw.sum() < max(MIN_PIXELS, MIN_AREA * ref_lab.shape[0] * ref_lab.shape[1]):
+            rw = np.ones(ref_lab.shape[:2])
+        before = distribution(cur_lab[..., 0], weight, cur_order)
+        if same_light and np.array_equal(weight, rw):
+            quantiles[name] = {'before': before[[2, 25, 50, 75, 98]].tolist()}
+            continue
+        reference = distribution(ref_lab[..., 0], rw, ref_order)
+        mapped_l = np.interp(cur_lab[..., 0], before, reference)
+        changed = cur_lab[..., 0] + .7 * (mapped_l - cur_lab[..., 0])
+        median = distribution(changed, weight, cur_order)[50]  # the L mapping is monotone, so the order holds
+        limit = 3 if brightness == 'keep' or name == 'subject' else float('inf')
+        desired = np.clip(median, before[50] - limit, before[50] + limit)
+        changed += desired - median
+        light_delta += weight * (changed - cur_lab[..., 0])
+        quantiles[name] = {'before': before[[2, 25, 50, 75, 98]].tolist()}
+    target[..., 0] = np.clip(cur_lab[..., 0] + light_delta, 0, 100)
+    target[..., 0].flat[skin] = np.clip(target[..., 0].flat[skin],
+                                        cur_lab[..., 0].flat[skin] - 3, cur_lab[..., 0].flat[skin] + 3)
+    target_order = np.argsort(target[..., 0].ravel())
+    for name, values in quantiles.items():
+        values['after'] = distribution(target[..., 0], cr[name], target_order)[[2, 25, 50, 75, 98]].tolist()
     raw = _lab_to_srgb_unclipped(target)
     candidates = np.any((raw < 0) | (raw > 1), axis=-1)
     clipped = np.zeros(candidates.shape, dtype=bool)
     if candidates.any():
         clipped[candidates] = delta_e2000(target[candidates],
                                           srgb_to_lab(np.clip(raw[candidates], 0, 1))) > 2
-    return target, {'clipped_pct': float(clipped.mean() * 100), 'fallback': fallback,
+    return target, {'l_quantiles': quantiles,
+                    'chroma_strength': {k: strength * (.6 if k == 'subject' else 1) for k in cr},
+                    'clipped_pct': float(clipped.mean() * 100), 'fallback': fallback,
                     'singular_values': singular_values,
                     'skin_hue_before': float(np.degrees(old_h[skin]).mean() % 360) if skin.any() else None,
                     'skin_hue_after': (float(np.degrees(guarded_h[skin]).mean() % 360)

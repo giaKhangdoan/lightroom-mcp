@@ -24,7 +24,8 @@ from .bridge import Bridge, BridgeError
 from .fingerprint import analyze, hints, L_BINS
 from .imaging import (ReferenceImageError, compose_side_by_side, compose_panels, load_image, read_crs_xmp,
                       srgb_to_lab, lab_to_srgb)
-from .match import match, load_gains, match_params, draft_settings
+from .match import match, load_gains, match_params, draft_settings, draft_tone_hsl
+from scipy.ndimage import laplace
 from . import session, refs, style, target
 
 TEMP = Path(tempfile.gettempdir()) / 'lr-style-mcp'
@@ -49,7 +50,9 @@ REF_STYLE_WORKFLOW = """For any exported reference: do not touch Lightroom durin
 Run style_compare, write a style card and plan, optionally style_draft, then adjust globally and compare.
 Adjust background/sky/subject masks, compare, then harmonise the subject; repeat until stop_suggested.
 Report the result, then only on user feedback call style_feedback and continue. Use match_style only when
-the reference has a neutral grey area. Use restart=true only when the user requests a new round 0."""
+the reference has a neutral grey area. Judge the composite; never restore solely for rising metrics.
+Restore only for failed skin or subject QC, or when the user dislikes the result.
+Use restart=true only when the user requests a new round 0."""
 WORKFLOW += '\n\n' + REF_STYLE_WORKFLOW
 RULEBOOK = Path(__file__).with_name('rulebook.md').read_text(encoding='utf-8')
 
@@ -311,7 +314,7 @@ def check_round_limit(data):
         if time.time() - state.get('stage_started_at', state.get('started_at', time.time())) >= 570 or (
                 state.get('round', 0) >= SOFT_ROUNDS + 2):
             raise BridgeError('ROUND_LIMIT', hint='Stage time or round cap reached: report to the user, '
-                              'style_restore_round(best_round) if needed, and wait for feedback.')
+                              'wait for feedback.')
 
 
 def first_round(state):
@@ -337,6 +340,12 @@ def step_size(key, first=False):
     return None
 
 
+def grade_saturation_key(key):
+    if key.startswith(('ColorGrade', 'SplitToning')) and key.endswith('Hue'):
+        return key[:-3] + ('Saturation' if key.startswith('SplitToning') else 'Sat')
+    return None
+
+
 def check_steps(data, values, current):
     if not session.live_style(data, time.time()):
         return
@@ -356,11 +365,19 @@ def check_steps(data, values, current):
         base = baseline.get(key, current.get(key, 0))
         if not isinstance(base, (int, float)):
             continue
+        sat_key = grade_saturation_key(key)
+        if sat_key:
+            # A grading wheel's hue does nothing at zero saturation, and hue wraps around 360.
+            if baseline.get(sat_key, current.get(sat_key, 0)) < 5:
+                continue
+            value = base + ((value - base + 180) % 360 - 180)
         raw_temp = key == 'Temperature' and base > 1000
         kelvin = 1000 if first_round(state) else 400
         lo, hi = (base - kelvin, base + kelvin) if raw_temp else (base - limit, base + limit)
         if len(rounds) >= 2:
             prev = rounds[-2].get('settings', {}).get(key, data['start_settings'].get(key, base))
+            if sat_key and isinstance(prev, (int, float)):
+                prev = base + ((prev - base + 180) % 360 - 180)
             if isinstance(prev, (int, float)) and (base - prev) * (value - base) < 0:
                 step = bridge.keys['keys'][key].get('step', 1)
                 if raw_temp and prev > 0:
@@ -1070,6 +1087,27 @@ async def delete_region_masks(photo, path, data, deleted):
     return deleted
 
 
+def compact_target_info(info):
+    """Round 0 output is read by Codex: keep it small (no singular values)."""
+    return {'fallback': info['fallback'], 'clipped_pct': round(info['clipped_pct'], 1),
+            'chroma_strength': info['chroma_strength'],
+            'l_quantiles': {k: {kk: [round(x, 1) for x in vv] for kk, vv in v.items()}
+                            for k, v in info['l_quantiles'].items()}}
+
+
+def measure_subject_qc(start, current, alpha):
+    subject = style.region_weights(alpha, current.shape[:2]).get('subject')
+    if subject is None or not np.any(subject > .5):
+        return None
+    mask = subject > .5
+    shift = float(np.median(current[..., 0][mask]) - np.median(start[..., 0][mask]))
+    before = float(np.mean(np.abs(laplace(start[..., 0]))[mask]))
+    after = float(np.mean(np.abs(laplace(current[..., 0]))[mask]))
+    ratio = after / before if before > 1e-9 else 1.0
+    return {'median_l_shift': round(shift, 2), 'local_contrast_ratio': round(ratio, 3),
+            'darker': shift < -3, 'softer': ratio < .85}
+
+
 @server.tool(description='Compare colour and a frozen target.\n\n' + REF_STYLE_WORKFLOW)
 async def style_compare(reference_path: str, regions: list[str] = ['subject'], detail: bool = False,
                         restart: bool = False, brightness: str = 'keep'):
@@ -1202,7 +1240,7 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                         regions_result['confidence'] = {k: 'none' for k in regions}
                         regions_result['reason'] = 'REGION_SHAPE'
                 goal, target_info = target.build_target(cur_lab, ref_lab, cur_regions['regions'],
-                                                        ref_regions['regions'])
+                                                        ref_regions['regions'], brightness=brightness)
                 arrays = {'reference': reference.rgb, 'start': cur_lab, 'target': goal}
                 for prefix, mapping in (('ref_', ref_regions['regions']), ('cur_', cur_regions['regions'])):
                     arrays.update({prefix + k: v for k, v in (mapping or {}).items()})
@@ -1220,8 +1258,7 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                                                                      ('current', cur_regions))},
                                  'region_reasons': {'reference': ref_regions.get('reason'),
                                                     'current': cur_regions.get('reason')},
-                                 'target_info': {'fallback': target_info['fallback'],
-                                                 'clipped_pct': round(target_info['clipped_pct'], 1)}}
+                                 'target_info': compact_target_info(target_info)}
             else:
                 render_path = await preview(photo)
                 current_image = load_image(render_path)
@@ -1250,6 +1287,7 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
             start_hue = data['style'].get('skin_start')
             ok = skin_ok(hue, start_hue)
             median_shift = float(np.median(cur_lab[..., 0]) - np.median(start_lab[..., 0]))
+            subject_qc = measure_subject_qc(start_lab, cur_lab, current_alpha)
             current = await bridge.call('get_settings', photo_id=photo['photo_id'])
             if session.differences(current, data['last_written_settings'], bridge.keys):
                 adopt_drift(path, data, current)
@@ -1300,7 +1338,8 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                       'skin': {'hue': round(hue, 1) if hue is not None else None,
                                'start': round(start_hue, 1) if start_hue is not None else None, 'ok': ok},
                       'out_of_gamut': compact_outside[:6 if first else 3],
-                      'median_l_shift': round(median_shift, 1), 'masks': f"{len(data['tool_masks'])}/4",
+                      'median_l_shift': round(median_shift, 1), 'subject_qc': subject_qc,
+                      'masks': f"{len(data['tool_masks'])}/4",
                       'sliders': f"{len(data['written_keys'])}/25", 
                       'best_round': best, 'caps_hint': caps, 'stop_suggested': stop}
             if first:
@@ -1310,12 +1349,14 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                               confidence=data['style']['confidence'],
                               region_reasons=data['style']['region_reasons'],
                               target_info=data['style']['target_info'], deleted_region_masks=deleted)
-            if detail:
+            if detail and first:
                 result['zone_stats'] = {'reference': ref_measure['zones'], 'current': cur_measure['zones'],
                                         'target': goal_measure['zones']}
                 result['palette_detail'] = {'reference': ref_measure['palette'],
                                             'current': cur_measure['palette'], 'target': goal_measure['palette']}
                 result['gamut'] = ref_measure['gamut']
+            elif detail:
+                result['detail_note'] = 'Full detail is available only on round 0.'
             chroma = np.hypot(cur_lab[..., 1], cur_lab[..., 2])
             hue_sectors = ((np.degrees(np.arctan2(cur_lab[..., 2], cur_lab[..., 1])) % 360) / 15).astype(int)
             outlier_pixels = chroma > np.asarray(ref_measure['gamut'])[hue_sectors % 24] + 4
@@ -1361,7 +1402,7 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
 
 @server.tool()
 async def style_draft() -> dict:
-    """Apply one bounded WB and colour grading draft toward the frozen style target."""
+    """Apply one bounded WB, grading, curve and HSL draft toward the frozen style target."""
     if operation_lock.locked() or pending_render is not None:
         return error(BridgeError('BUSY'))
     render_path = None
@@ -1406,6 +1447,15 @@ async def style_draft() -> dict:
             bin_weights = np.repeat(np.sqrt(len(mass) * np.asarray(mass) / max(sum(mass), 1e-12)), 2)
             kind = 'raw' if photo['is_raw'] else 'non-raw'
             values = draft_settings(delta, gains, bridge.keys, current, kind, bin_weights)
+            values.update(draft_tone_hsl(cur_lab, goal, bridge.keys, current, state.get('brightness', 'keep')))
+            try:
+                check_steps(data, values, current)
+            except BridgeError as exc:
+                if exc.code != 'STEP_LIMIT':
+                    raise
+                for key, (low, high) in exc.details['allowed'].items():
+                    value = float(np.clip(values[key], low, high))
+                    values[key] = value % 360 if grade_saturation_key(key) else value
             section = gains.get('raw' if photo['is_raw'] else 'non_raw', gains.get('sliders', {}))
             skipped = {key: 'in_session' for key, entry in section.items() if entry.get('in_session')}
             if not values:
@@ -1434,7 +1484,8 @@ async def style_draft() -> dict:
                     raise BridgeError('INVALID_ARGUMENT', 'Image dimensions changed; restart the style session')
                 after_zone = style_differences(zone_measure(after_lab), goal_measure)[1]
                 after_de = target.chroma_delta_e(after_lab, goal, alpha)
-                kept = bool(after_zone < before_zone and after_de['all'] < before_de['all'])
+                kept = bool(after_zone < before_zone and (after_de['all'] < before_de['all'] or
+                            (after_zone <= .9 * before_zone and after_de['all'] <= before_de['all'] + .5)))
                 if not kept:
                     await journaled_set(path, data, photo['photo_id'], previous)
                     data['written_keys'] = written
@@ -1495,14 +1546,20 @@ async def style_feedback(note: str, strength: float | None = None, brightness: s
             if changes:
                 adopt_drift(path, data, current)
             state = data['style']
-            if strength is not None:
+            if strength is not None or brightness is not None:
                 with np.load(path.with_suffix('.style.npz'), allow_pickle=False) as archive:
                     arrays = {k: archive[k] for k in archive.files}
                 ca = {k[4:]: v for k, v in arrays.items() if k.startswith('cur_')} or None
                 ra = {k[4:]: v for k, v in arrays.items() if k.startswith('ref_')} or None
-                arrays['target'], _ = target.build_target(arrays['start'], srgb_to_lab(arrays['reference']),
-                                                          ca, ra, strength=strength)
+                arrays['target'], info = target.build_target(
+                                                          arrays['start'], srgb_to_lab(arrays['reference']),
+                                                          ca, ra, strength=strength if strength is not None
+                                                          else state.get('strength', target.STRENGTH),
+                                                          brightness=brightness or state.get('brightness', 'keep'))
+                state['target_info'] = compact_target_info(info)
                 style_archive(path, arrays)
+            if strength is not None:
+                state['strength'] = strength
             if brightness is not None:
                 state['brightness'] = brightness
             state.update(stage=state['stage'] + 1, round=0, stage_started_at=time.time(),
@@ -1516,7 +1573,7 @@ async def style_feedback(note: str, strength: float | None = None, brightness: s
 
 @server.tool()
 async def style_restore_round(round: int) -> dict:
-    """Restore an observed round in the current stage, including its masks."""
+    """Restore only for failed skin or subject QC, or user dislike; never solely for rising metrics."""
     if not isinstance(round, int) or isinstance(round, bool) or round < 0:
         return error(BridgeError('INVALID_ARGUMENT'))
     if operation_lock.locked() or pending_render is not None:

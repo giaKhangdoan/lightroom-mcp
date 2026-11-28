@@ -70,6 +70,7 @@ def test_rejected_draft_restores(backend, monkeypatch, tmp_path, toy_gains):
         original = backend.settings.copy()
         monkeypatch.setattr(app, 'draft_settings', lambda *args: {'IncrementalTemperature': 15})
         monkeypatch.setattr(app.target, 'chroma_delta_e', lambda *args: {'all': 1.0})
+        monkeypatch.setattr(app, 'style_differences', lambda *args: ({}, 1.0))
         result = await app.style_draft()
         assert result['kept'] is False and result['status'] == 'draft_rejected', result
         assert backend.settings == original
@@ -184,3 +185,60 @@ def test_draft_refuses_after_unseen_edit_and_reports_skipped(backend, monkeypatc
         assert (await app.revert_last(confirm=True))['restored'] == '100%'
         await app.bridge.close()
     asyncio.run(check())
+
+
+def test_tone_hsl_band_and_skin_limits():
+    from lr_style_mcp.match import draft_tone_hsl
+    from fake_plugin import KEYS
+    table = json.loads(KEYS.read_text(encoding='utf-8'))
+    cur = np.empty((100, 100, 3)); goal = np.empty_like(cur)
+    cur[..., 0] = np.linspace(45, 75, 100)[:, None]
+    cur[..., 1:] = [15, 20]
+    goal[..., 0] = 60 + (cur[..., 0] - 60) * 1.8
+    goal[..., 1:] = [30, 40]
+    values = draft_tone_hsl(cur, goal, table, {}, 'keep')
+    assert 'ToneCurvePV2012' in values
+    assert any(k.startswith('SaturationAdjustment') for k in values)
+    for band in ('Red', 'Orange'):
+        assert abs(values.get('SaturationAdjustment' + band, 0)) <= 15
+        assert abs(values.get('LuminanceAdjustment' + band, 0)) <= 10
+    assert 'Exposure2012' not in values
+
+
+def test_dense_draft_writes_curve_and_hsl(backend, monkeypatch, tmp_path, toy_gains):
+    async def check():
+        backend.is_raw = False
+        monkeypatch.setattr(app, 'bridge', Bridge(backend.path))
+        reference = tmp_path / 'ref.jpg'
+        Image.new('RGB', (256, 256), (180, 130, 90)).save(reference)
+        original = backend.settings.copy()
+        assert isinstance(await app.style_compare(str(reference)), list)
+        path, data = session.latest_style_open(backend.catalog_path, 'photo-1')
+        with np.load(path.with_suffix('.style.npz')) as archive:
+            arrays = {key: archive[key] for key in archive.files}
+        goal = arrays['start'].copy()
+        goal[..., 0] = 55 + 1.5 * (goal[..., 0] - 55)
+        goal[..., 1:3] *= 1.6
+        arrays['target'] = goal
+        app.style_archive(path, arrays)
+        result = await app.style_draft()
+        assert result['kept'], result
+        assert result['zone_distance']['after'] < result['zone_distance']['before']
+        assert 'ToneCurvePV2012' in result['settings']
+        assert any(key.startswith('SaturationAdjustment') for key in result['settings'])
+        assert 'Exposure2012' not in result['settings']
+        assert (await app.revert_last(confirm=True))['restored'] == '100%'
+        assert {k: v for k, v in backend.settings.items() if k in original} == original
+        await app.bridge.close()
+    asyncio.run(check())
+
+
+def test_tone_curve_points_are_anchored_and_gentle():
+    from lr_style_mcp.match import tone_curve_points
+    # Real LR draft on d14_1: these quantiles produced a curve without end points (whites capped at 210).
+    points = tone_curve_points([3, 7, 29, 90, 201], [6, 14, 31, 83, 210])
+    xs, ys = points[::2], points[1::2]
+    assert xs[0] == 0 and xs[-1] == 255 and ys[-1] >= 215
+    assert all(b - a >= 24 for a, b in zip(xs, xs[1:]))
+    assert all(.6 <= (y1 - y0) / (x1 - x0) <= 1.6 for x0, y0, x1, y1 in zip(xs, ys, xs[1:], ys[1:]))
+    assert tone_curve_points([3, 64, 128, 192, 250], [3, 64, 128, 192, 250]) == []

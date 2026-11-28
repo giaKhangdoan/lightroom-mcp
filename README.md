@@ -77,7 +77,7 @@ chỉ yêu cầu vùng `sky` khi cần. Bắt đầu vòng 0 mới chỉ khi ng�
 | Tool | Công dụng |
 | --- | --- |
 | `style_compare` | Xem ảnh mẫu, ảnh hiện tại, ảnh đích và số đo theo vòng. |
-| `style_draft` | Thử bản nháp WB và Color Grading có giới hạn; kết quả cho biết `kept`, `skipped`. |
+| `style_draft` | Thử bản nháp WB, Color Grading, Tone Curve và HSL có giới hạn; kết quả cho biết `kept`, `skipped`. |
 | `style_restore_round` | Khôi phục slider và mask của một vòng đã đo trong giai đoạn hiện tại. |
 | `style_feedback` | Tiếp tục phiên sau khi người dùng góp ý. |
 
@@ -97,12 +97,13 @@ chỉ yêu cầu vùng `sky` khi cần. Bắt đầu vòng 0 mới chỉ khi ng�
   trả ảnh mẫu, ảnh hiện tại và ảnh đích cùng số đo. Chỉ yêu cầu `sky` khi cần; nếu Lightroom hiện
   “No sky detected”, bấm OK. Không thao tác Lightroom trong vòng đầu. Phiên ghim ảnh đang chọn trong
   30 phút từ lần so sánh cuối; để gỡ ghim, hoàn tác khi người dùng đồng ý, đợi hết hạn, hoặc dùng
-  `restart=true` để bắt đầu lại khi người dùng yêu cầu. `detail=true` trả thêm số liệu đầy đủ;
+  `restart=true` để bắt đầu lại khi người dùng yêu cầu. `detail=true` trả thêm số liệu đầy đủ ở vòng 0;
   `brightness='match'` chỉ dùng khi người dùng yêu cầu.
+- `subject_qc` reports subject median lightness shift and local contrast ratio versus round 0.
 - `style_restore_round(round)` restores the settings and masks of a measured round in the current stage.
 - `style_feedback(note, strength=None, brightness=None, confirm=false)` continues after user feedback;
   confirm manual changes before using `confirm=true`, so revert still restores the original photo.
-- `style_draft()` chạy ngay sau vòng 0 (hoặc 1) của `style_compare`: một bản nháp WB + Color Grading có biên
+- `style_draft()` chạy ngay sau vòng 0 (hoặc 1) của `style_compare`: một bản nháp WB + Color Grading + Tone Curve + HSL có biên
   từ gains, kiểm bằng một render, chỉ giữ khi `zone_distance` và `chroma_de` cùng giảm (`kept`), nếu không
   trả về giá trị cũ. Mỗi giai đoạn chỉ một lần; `skipped` liệt kê slider cần probe trong phiên (WB của RAW).
 - Mỗi lần đánh giá tạo một bước History: một phiên `match_style` thường để lại khoảng 25 bước và một

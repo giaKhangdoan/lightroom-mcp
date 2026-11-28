@@ -233,3 +233,21 @@ def test_real_calibration():
                 assert reverted['restored'] == '100%'
             await app.bridge.close()
     asyncio.run(run())
+
+
+def test_grading_hue_steps_are_circular_and_free_at_zero_saturation(backend, monkeypatch, tmp_path):
+    async def run():
+        monkeypatch.setattr(app, 'bridge', Bridge(backend.path))
+        ref = tmp_path / 'ref.jpg'
+        Image.new('RGB', (256, 256), (120, 150, 140)).save(ref)
+        assert isinstance(await app.style_compare(str(ref)), list)
+        # Real LR draft: hue 154 at saturation 0 was clamped to 40 (orange instead of green).
+        assert not (await app.lr_set_settings({'SplitToningShadowHue': 154, 'SplitToningShadowSaturation': 10})
+                    ).get('error')
+        assert isinstance(await app.style_compare(str(ref)), list)
+        assert not (await app.lr_set_settings({'SplitToningShadowHue': 170})).get('error')
+        result = await app.lr_set_settings({'SplitToningShadowHue': 300})
+        assert result['error']['code'] == 'STEP_LIMIT', result
+        assert (await app.revert_last(confirm=True))['restored'] == '100%'
+        await app.bridge.close()
+    asyncio.run(run())
