@@ -109,6 +109,16 @@ def cleanup():
         for path in root.glob('*.json'):
             try:
                 if path.stat().st_mtime < time.time() - 30 * 86400:
+                    for suffix in ('.style.npz', '.regions.npz'):
+                        path.with_suffix(suffix).unlink(missing_ok=True)
+                    path.unlink()
+            except OSError:
+                pass
+        for path in root.glob('*.npz'):
+            try:
+                stem = path.name.removesuffix('.npz').removesuffix('.style').removesuffix('.regions')
+                if (not (root / (stem + '.json')).exists()
+                        and path.stat().st_mtime < time.time() - 30 * 86400):
                     path.unlink()
             except OSError:
                 pass

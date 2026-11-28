@@ -93,6 +93,7 @@ Codex CLI 0.171.0 đã nhận và xem trực tiếp ảnh trả về trong thử
 | `LR_BLOCKED` | LR không phản hồi kịp. | Đóng hộp thoại LR, chờ render và thử lại. |
 | `LR_BUSY` | LR đang bận hoặc client khác kết nối. | Đóng client khác và hộp thoại LR, rồi thử lại. |
 | `LR_NOT_CONNECTED` | Chưa kết nối được plugin. | Mở LR và bật plugin; xem hướng dẫn khởi động bên dưới. |
+| `MASK_LIMIT` | Phiên phong cách đã đủ bốn mask của công cụ. | Xóa mask không cần thiết hoặc bắt đầu lại. |
 | `MASK_DELETE_FAILED` | Mask vẫn còn sau lệnh xoá. | Kiểm tra mask trong LR, thử lại hoặc dùng snapshot. |
 | `MASK_NOT_FOUND` | Không tìm thấy ID mask. | Gọi `mask_list` và dùng ID hiện có. |
 | `MATCH_FAILED` | Quá trình khớp thất bại. | Xem thông báo, kiểm tra ảnh và thử lại. |
@@ -171,3 +172,8 @@ có hash bắt đầu bằng `0e89d7` và `f8ac45` cũng cần được dọn.
 
 Lần `style_compare` đầu với ảnh mẫu mới, không thao tác trong Lightroom khoảng 15 giây.
 Việc tạo bản đồ vùng có thể thêm 2–3 bước History cho mỗi mask trên ảnh của bạn.
+
+Cache alpha vùng (.npz) trong thư mục `refs` cũng lớn dần theo ảnh mẫu và các vùng được yêu cầu.
+Xóa cache `.npz` để tính lại nếu Lightroom đổi model AI; giữ ảnh JPEG khi cần trong catalog.
+Trong phiên phong cách, `add_light` và mask vùng đều tính vào giới hạn bốn mask.
+Không crop giữa phiên; bắt đầu vòng 0 mới nếu cần bản đồ vùng sau khi crop.

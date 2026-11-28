@@ -4,6 +4,7 @@ import asyncio
 import json
 import math
 import uuid
+import zipfile
 import threading
 import anyio
 import tempfile
@@ -102,6 +103,62 @@ async def render_regions(photo_id, user_photo_id, regions=None, keep_masks=False
     return await bridge.call('region_render', photo_id=photo_id, user_photo_id=user_photo_id,
                              regions=regions or ['subject'], keep_masks=keep_masks,
                              out_dir=str(TEMP), long_edge=512, refs_dir=str(refs.refs_dir()))
+
+
+def mask_budget(data, adding):
+    if len(data.get('tool_masks', [])) + adding > 4:
+        raise BridgeError('MASK_LIMIT', 'A style session may contain at most four tool masks')
+
+
+async def user_regions(photo, session_path, data, regions):
+    """Caller holds operation_lock and supplies the round 0 style session."""
+    mask_budget(data, len(regions))
+    data['masks_touched'] = True
+    save_session(session_path, data)
+    try:
+        rendered = await render_regions(photo['photo_id'], photo['photo_id'], regions, keep_masks=True)
+    except BridgeError as exc:
+        data.setdefault('tool_masks', []).extend(exc.details.get('remaining_mask_ids') or [])
+        save_session(session_path, data)
+        try:
+            data['last_written_settings'] = await stable_settings(photo['photo_id'])
+            save_session(session_path, data)
+        except BridgeError:
+            pass
+        raise
+    ids = rendered['mask_ids']
+    data.setdefault('tool_masks', []).extend(ids.values())
+    save_session(session_path, data)
+    try:
+        data['last_written_settings'] = await stable_settings(photo['photo_id'])
+        save_session(session_path, data)
+    except BaseException:
+        for render_path in rendered['renders'].values():
+            Path(render_path).unlink(missing_ok=True)
+        raise
+    result = refs.regions_from_render(rendered, regions)
+    result['region_mask_ids'] = ids
+    region_path = Path(session_path).with_suffix('.regions.npz')
+    refs.save_regions(region_path, result)
+    data['regions_path'] = str(region_path)
+    save_session(session_path, data)
+    return result
+
+
+def current_regions(data):
+    """Return regions and confidence as a per-kind dict, including when regions are unavailable."""
+    missing = {'regions': None, 'confidence': {'subject': 'none', 'sky': 'none'}}
+    path = data.get('regions_path')
+    if not path or not Path(path).exists():
+        return missing
+    try:
+        result = refs.load_regions(path)
+        if not set(result['region_mask_ids'].values()) <= set(data.get('tool_masks', [])):
+            return {**missing, 'hint': 'region masks changed; start a new round 0 (restart=true)'
+                    ' if regions are needed'}
+    except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
+        return missing
+    return result
 
 
 async def preview(photo):
@@ -478,12 +535,32 @@ def number_in(value, lo, hi):
             and math.isfinite(value) and lo <= value <= hi)
 
 
-async def mask_session(photo, catalog):
+def is_open_style(data):
+    return data.get('style') is not None and data.get('status') == 'open'
+
+
+def check_mask_budget(found):
+    if found and is_open_style(found[1]):
+        mask_budget(found[1], 1)
+
+
+async def mask_session(photo, catalog, found=None):
+    if found is None:
+        found = session.latest(catalog, photo['photo_id'])
     current = await bridge.call('get_settings', photo_id=photo['photo_id'])
-    found = session.latest(catalog, photo['photo_id'])
-    if not found or session.differences(current, found[1]['last_written_settings'], bridge.keys):
+    changes = session.differences(current, found[1]['last_written_settings'], bridge.keys) if found else []
+    opened = False
+    if found and is_open_style(found[1]) and changes:
+        path, data = found
+        data['written_keys'] = sorted(set(data['written_keys']) | (set(changes) & set(bridge.keys['keys'])))
+        if 'MaskGroupBasedCorrections' in changes:
+            data['masks_touched'] = True
+        data['last_written_settings'] = current
+        save_session(path, data)
+    elif not found or changes:
         found = await open_session(catalog, photo, current)
-    elif not found[1].get('snapshot_id'):
+        opened = True
+    if not opened and not found[1].get('snapshot_id'):
         path, data = found
         result = await bridge.call('snapshot_create', photo_id=photo['photo_id'],
                                    name=f"StyleMatch {data['started_at']}")
@@ -525,11 +602,12 @@ async def mask_operation(command, args, write=True, owned=False):
             photo = await selected()
             if not write:
                 return await bridge.call(command, photo_id=photo['photo_id'], **args)
-            if owned:
-                found = session.latest(info['catalog_path'], photo['photo_id'])
-                if not found or args['mask_id'] not in found[1].get('tool_masks', []):
-                    raise BridgeError('NOT_OWNED')
-            path, data = await mask_session(photo, info['catalog_path'])
+            found = session.latest(info['catalog_path'], photo['photo_id'])
+            if owned and (not found or args['mask_id'] not in found[1].get('tool_masks', [])):
+                raise BridgeError('NOT_OWNED')
+            if command == 'mask_create':
+                check_mask_budget(found)
+            path, data = await mask_session(photo, info['catalog_path'], found)
             if owned and args['mask_id'] not in data.get('tool_masks', []):
                 raise BridgeError('NOT_OWNED')
             touched = data.get('masks_touched', False)
@@ -625,7 +703,9 @@ async def add_light(kind: str, x: float, y: float, size: float = .2, angle: floa
             if not info.get('catalog_allowed'):
                 raise BridgeError('CATALOG_NOT_ALLOWED')
             photo = await selected()
-            path, data = await mask_session(photo, info['catalog_path'])
+            found = session.latest(info['catalog_path'], photo['photo_id'])
+            check_mask_budget(found)
+            path, data = await mask_session(photo, info['catalog_path'], found)
             settings = data['last_written_settings']
             sx, sy = sensor_point(x, y, settings)
             ident = str(uuid.uuid4()).upper()

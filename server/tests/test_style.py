@@ -78,6 +78,21 @@ def test_region_alpha_nonlinear_highlight_clipping():
     assert np.mean(abs(actual - mask)) <= .1
 
 
+def test_region_alpha_dithered_background():
+    rng = np.random.default_rng(1)
+    h, w = 384, 512
+    linear = np.tile(np.linspace(.02, 1, w), (h, 1))
+    subject = np.zeros((h, w), bool)
+    subject[100:300, 40:120] = True
+    base = np.repeat((linear ** (1 / 2.2))[..., None], 3, axis=2)
+    masked = np.where(subject[..., None], base / (16 ** (1 / 2.2)), base)
+    noise = (rng.random((h, w)) < .2) & ~subject
+    masked[noise] -= 2 / 255
+    alpha, _ = region_alpha(base, np.clip(masked, 0, 1))
+    actual = alpha >= .5
+    assert (actual & subject).sum() / (actual | subject).sum() >= .9
+
+
 @pytest.mark.slow
 def test_measure_speed():
     rgb = np.random.default_rng(4).random((512, 512, 3), dtype=np.float32)

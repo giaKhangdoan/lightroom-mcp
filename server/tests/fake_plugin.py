@@ -56,6 +56,7 @@ class FakePlugin:
         self.dead_connections = 0
         self.rebind_started = threading.Event()
         self.commands = []
+        self.region_render_count = 0
         self.photo_id = 'photo-1'
         self.photo_path = None
         self.references = {}
@@ -268,6 +269,7 @@ class FakePlugin:
             self.photos.setdefault(self.references[path], copy.deepcopy(self.photos['photo-1']))
             return {'photo_id': self.references[path], 'reused': reused}
         if cmd == 'region_render':
+            self.region_render_count += 1
             photo, user = args['photo_id'], args['user_photo_id']
             if user in self.ref_collection:
                 raise FakeError('REFERENCE_PHOTO')

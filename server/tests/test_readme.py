@@ -54,3 +54,8 @@ def test_plugin_versions_agree():
     for name in ('Bridge.lua', 'Commands.lua'):
         source = (plugin / name).read_text(encoding='utf-8')
         assert re.search(r"plugin_version = '([^']+)'", source).group(1) == version
+
+
+def test_readme_utf8_and_vietnamese_text():
+    text = (ROOT / 'README.md').read_bytes().decode('utf-8')
+    assert not re.search(r'[A-Za-z]\?[A-Za-z]', text)

@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import warnings
 
@@ -29,7 +29,7 @@ def zone_weights(lightness):
 
 
 def region_weights(alpha, shape):
-    if alpha is None:
+    if not alpha:
         return {'all': np.ones(shape, dtype=np.float32)}
     subject = np.clip(np.asarray(alpha.get('subject', np.zeros(shape))), 0, 1)
     sky = np.clip(np.asarray(alpha.get('sky', np.zeros(shape))), 0, 1)
@@ -172,7 +172,7 @@ def out_of_gamut(lab, rgb, regions, envelope):
 
 def region_alpha(base_rgb, masked_rgb):
     base = srgb_to_lab(base_rgb)[..., 0]
-    d = np.maximum(0, base - srgb_to_lab(masked_rgb)[..., 0])
+    d = np.maximum(0, base - srgb_to_lab(masked_rgb)[..., 0] - 1.0)
     known = base >= 3
     global_p95 = np.percentile(d[known], 95) if known.any() else 0
     alpha = np.zeros_like(base)
@@ -180,7 +180,7 @@ def region_alpha(base_rgb, masked_rgb):
     for i in range(10):
         mask = (bins == i) & known
         p95 = np.percentile(d[mask], 95) if mask.sum() >= 100 else global_p95
-        alpha[mask] = np.clip(d[mask] / max(p95, 1e-6), 0, 1)
+        alpha[mask] = np.clip(d[mask] / max(p95, 1.0), 0, 1)
     dark = base < 3
     if dark.any() and not dark.all():
         indices = distance_transform_edt(dark, return_distances=False, return_indices=True)
