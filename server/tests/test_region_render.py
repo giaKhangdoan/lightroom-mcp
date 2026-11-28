@@ -13,7 +13,7 @@ from lr_style_mcp.bridge import Bridge, BridgeError
 REFERENCE_TARGET_SECONDS = 20
 # User decision 2026-11-28: the first (cold AI mask) run per reference may take up to 20 s.
 REFERENCE_COLD_TARGET_SECONDS = 25
-USER_TARGET_SECONDS = 10
+USER_TARGET_SECONDS = 20  # user decision 2026-11-28: cold AI mask can take ~10 s; runs once per round 0
 
 
 def run(coro):
