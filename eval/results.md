@@ -60,3 +60,19 @@ sau khi chạy đánh giá. Mẫu 5 cặp chấm điểm nhỏ; một cặp làm
 - `style_draft` 2,2 s, giữ bản nháp (5 slider Color Grading, saturation 5, không đụng WB/Exposure).
 - `zone_distance` 1,61 → 0,47 (−71%); `chroma_de` toàn ảnh 1,82 → 0,94 (chủ thể 1,59 → 1,08; nền 1,84 → 0,92).
 - `revert_last` khôi phục 100% slider và mask. Chưa đo trên 5 cặp ảnh thật (để phase 22).
+
+### ref-style E2E (phase 21, 21b)
+
+2026-11-28, app Codex (gpt-6-luna), LrC 13.0.1, `14.jpg` → `d14_1.jpg`, cùng một prompt mỗi lần:
+- Lần 1 (rulebook 5K ký tự): chỉnh quá nhỏ (HSL ±5–12, mask ±2–8), hiểu "đậm" thành hạ sáng; người dùng: "chưa đạt".
+- Lần 2 (thêm sổ công thức, nới bước vòng đầu, Calibration): Codex vẫn quay lui mỗi lần `chroma_de` tăng; nguyên
+  nhân: ảnh đích quá yếu (ảnh gốc chỉ cách đích 1,8 ΔE). Ngữ cảnh 89% → 31%.
+- Lần 3: Codex app vẫn chạy MCP server cũ (tiến trình từ lần 2) và tự nạp plugin Ponytail ("smallest change") cùng
+  skill ToneRelay cũ → tắt cả hai, khởi động lại Codex.
+- Lần 4 (phase 21b: ảnh đích mạnh, bản nháp có curve + HSL, hue grading không còn bị kẹp, `subject_qc`, luật nhìn ảnh
+  ghép): 6 phút 45 giây, 7 vòng, 2 lần `style_draft` đều được giữ, Codex hiển thị ảnh ghép ở mọi lần
+  `style_compare`, có dùng HSL; Exposure 0; da đạt; revert 100%; không tự `confirm=true`; ngữ cảnh ≈ 87K token.
+  Người dùng: "tổng thể không còn đỏ như gốc, gần giống 60–70% ảnh mẫu, đỡ tối chủ thể; tạm chấp nhận".
+- Còn lại: Point Color chỉ làm được qua computer-use (lần 3); chỉnh màu một vật làm ám vàng chủ thể (lần 3, chưa rõ
+  nguyên nhân); quy trình theo spec `plans/lr-color-skills/` (bộ skill) để sau.
+

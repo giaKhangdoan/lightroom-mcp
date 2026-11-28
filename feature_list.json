@@ -202,8 +202,8 @@
   {
     "id": "phase-21-rulebook-workflow",
     "title": "Bộ luật phối màu, quy trình FR-07, README, E2E Codex",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-28 Codex E2E 14.jpg → d14_1.jpg (lần 4, sau 21b): 6m45s, 7 vòng, draft giữ, revert 100%, không tự confirm; người dùng: giống mẫu 60–70%, tạm chấp nhận. Xem eval/results.md \"ref-style E2E\".",
     "user_visible_behavior": "Cho Codex biết **làm thế nào để phối màu** (FR-05) và **làm theo thứ tự nào** (FR-07), mà không làm phình ngữ cảnh mỗi lượt: bộ luật ≤ ~2.500 token giao một lần (prompt + resource MCP + kèm `compare` vòng 0); quy trình ngắn ở `instructions` và mô tả `compare`. README cập nhật. Chạy hết một phiên thậ",
     "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-21-rulebook-workflow.md",
     "notes": "Covers stories: US1, US2, US3, US5 (câu `confirm=true`).",
