@@ -485,6 +485,62 @@
       "format": "both",
       "type": "array",
       "source": "XMP"
+    },
+    "ShadowTint": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "SDK Calibration",
+      "format": "both"
+    },
+    "RedHue": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "SDK Calibration",
+      "format": "both"
+    },
+    "RedSaturation": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "SDK Calibration",
+      "format": "both"
+    },
+    "GreenHue": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "SDK Calibration",
+      "format": "both"
+    },
+    "GreenSaturation": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "SDK Calibration",
+      "format": "both"
+    },
+    "BlueHue": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "SDK Calibration",
+      "format": "both"
+    },
+    "BlueSaturation": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "SDK Calibration",
+      "format": "both"
     }
   }
 }

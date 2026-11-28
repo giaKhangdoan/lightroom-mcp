@@ -1,65 +1,91 @@
-# Reference style colour blending
+# Reference style colour blending — recipe book
 
-## Intent and style card
+## Intent
 
-Transfer the style of any exported web reference, without XMP, to one user photo. Spend about 5–10 minutes
-looking and iterating, then ask for one rating and one line of feedback. Background and the overall palette
-matter most; subject, clothing and skin matter less, but skin must look natural. The subject need not remain
-untouched: for example, gently soften a vivid red shirt or add a light colour overlay if it clashes with a
-cool East-Asian look. Preserve it as an accent when it helps the composition.
+Transfer the style of an exported web reference (no XMP) to one user photo. Iterate 5–10 minutes, then ask
+for one rating and one line of feedback. Background and overall palette matter most; subject and clothes may
+be harmonised (soften a vivid red shirt in a cool look), but skin must stay natural. Keep a small vivid area
+as an accent when it helps. Copy relationships (palette, warm/cool split by tone, density), not the
+reference's light. "Trầm" is a mood, not darkness; global Exposure stays locked unless the user asks.
 
-At round 0 write a 3–5 line style card: mood and background temperature; warm/cool separation across shadows,
-midtones and highlights; colour intensity and dominant palette; treatment of the subject. Make a short plan
-and compare each round against the card and the images. Transfer relationships, not literal colours: account
-for the subject, illumination and scene. Separate the colour of the light from the intended style. Muted or
-deep ("trầm") is a mood, not a request for darkness; keep brightness unchanged unless the user asks otherwise.
+## Magnitude: be decisive, then refine
 
-## Order and tools
+Previous runs failed because edits were too small to see (HSL ±5–12, masks ±2–8). The first edits of every
+stage must be clearly visible; the server allows wide steps then (WB ±25, HSL/Calibration/mask ±40, grading
+sat ±25, hue ±40) and only narrow steps later. Typical first moves: HSL saturation/luminance 20–40, grading
+saturation 10–25, Calibration 15–40, mask Temp/Tint/Saturation 15–40, Dehaze 10–30. Then compare and refine
+by halves. If a user says "no visible change", double the last moves.
 
-1. Balance the image for its own light using white balance (Temperature/Tint), without copying exposure.
-2. Build the overall look with WB and Color Grading in shadows, midtones and highlights. Optionally use
-   `style_draft` immediately after round 0 or 1: inspect `kept` and `skipped`; it can reject its own draft.
-   Compare after changes. Use `match_style` only for a reference with a neutral grey area.
-3. Shape background first, then sky when requested, using existing region masks; compare. HSL Hue and
-   Saturation adjustments target a colour family across the image. Mask Temp, Tint, Saturation and Hue
-   target a region; a subtle colour overlay can bring it into the palette. Avoid spill and harsh boundaries.
-4. Harmonise the subject and clothing gently only where needed; compare again. Keep skin believable and
-   retain useful colour separation. Prefer small adjustments and avoid a uniform colour cast.
+## Vietnamese feedback → action
 
-`mask_set` uses these local parameter names: Exposure, Contrast, Highlights, Shadows, Temp, Tint, Saturation,
-Clarity, Dehaze, Hue, Whites, Blacks, Texture and Amount. Use colour controls for colour. Never use Exposure
-unless the user asks. Small tonal moves (Contrast, Highlights, Shadows, Whites, Blacks, HSL luminance, local
-Dehaze) may shape the mood, e.g. softer highlights for a muted look, but keep `median_l_shift` near 0.
+| Word | Means | Do |
+|---|---|---|
+| đậm (colour) | richer, denser colour | HSL Saturation + and Luminance − of that band (e.g. Orange/Yellow +20/−15); Calibration that primary's Saturation +. NOT Exposure/Highlights |
+| nhạt, bạc màu | washed out | same as đậm; add Contrast/Blacks − or Dehaze + in that region |
+| trầm | muted, deep, calm | lower Vibrance/Saturation of loud bands, shadows toward the palette hue, soft highlights; median brightness unchanged |
+| trong, trong trẻo | clean, clear | remove haze/grey: Dehaze +, Blacks −, less shadow tint, fewer muddy colours |
+| đục, mờ, xám | hazy, veiled | Dehaze +10…+30, Blacks −10…−20, Contrast +, then pull back saturation that jumps |
+| gắt, chói | harsh highlights | Highlights −, Whites −, mask the bright area: Highlights/Whites −20…−40, Dehaze − slightly |
+| ánh sáng trắng (không hợp) | neutral light clashing with a warm/cool palette | tint highlights toward the palette: grading Highlights hue+sat, or mask on bright area with Temp/Tint |
+| ấm / lạnh | warm / cool | WB first; for style only, grading Highlights warm / Shadows cool (or reverse) |
+| nóng | too orange/red | Temp −, Orange/Red Saturation −, grading Midtones away from orange |
+| rực | too saturated | HSL Saturation − on that band (−20…−40) or mask Saturation |
+| bệt, phẳng | flat | Contrast +, S-curve, Clarity + (not on skin) |
+| sáng quá / tối quá (chủ thể) | subject brightness | subject mask Exposure/Shadows/Highlights; never global |
+
+## Problem → recipe
+
+- Background colour pale or off-palette: background mask Saturation + / Temp/Tint toward the palette, plus HSL
+  on the dominant bands; check edges for halos.
+- Floor/columns/walls lack density: HSL Orange/Yellow Saturation +, Luminance −; background mask Contrast +.
+- Light from windows/outside too bright and white: Highlights/Whites −; mask or grading Highlights toward the
+  palette hue (warm gold for warm looks).
+- Uneven bright streaks on the subject: subject mask Highlights −20…−40, Whites −, Shadows +10…+20, Texture/
+  Clarity − slightly; the face must stay bright and clear, not darker overall.
+- Clashing clothing colour: HSL Saturation − on that band, small Hue shift toward the palette.
+- Hazy/flat photo: Dehaze, Blacks, Contrast/S-curve (see the table).
+- Global cast: WB. Cast only in shadows or highlights: Color Grading per tone. Cast in one place: mask Temp/Tint.
+
+## Tools
+
+- WB (Temp/Tint or Incremental*): global balance.
+- Color Grading: shadows/midtones/highlights hue+sat, Balance, Blending — the main style tool.
+- HSL (`HueAdjustment*`, `SaturationAdjustment*`, `LuminanceAdjustment*`, bands Red…Magenta): per colour.
+- Calibration (`RedHue/RedSaturation`, `GreenHue/…`, `BlueHue/BlueSaturation`, `ShadowTint`): shifts whole
+  colour families smoothly; Blue Saturation + enriches most colours; Red Hue + moves skin/reds toward orange;
+  ShadowTint − green / + magenta in shadows.
+- Tone Curve: `ToneCurvePV2012` and `…Red/Green/Blue` are flat lists x,y,x,y… on 0–255, default
+  [0,0,255,255]. Matte: lift the black point (0,20). Soft contrast: (0,10, 64,60, 192,200, 255,245).
+  Channel curves give tonal split toning (Blue up in shadows = cool shadows).
+- Masks: `mask_set` params Exposure, Contrast, Highlights, Shadows, Temp, Tint, Saturation, Clarity, Dehaze, Hue,
+  Whites, Blacks, Texture, Amount; `add_light` gradients. Max four tool masks.
+
+## Order
+
+1. Read both images; write a style card at round 0 (3–5 lines: mood, background temperature, warm/cool split
+   by tone, density, dominant palette, subject treatment) and a plan with intended magnitudes.
+2. Base: WB for the photo's own light. 3. Look: Color Grading + HSL + Calibration + curve, decisive first
+   pass; `style_draft` may give a starting point right after round 0. 4. Regions: background (sky only if
+   requested) masks. 5. Subject harmony and light. Compare after each group.
 
 ## Gamut, accents and skin
 
-Inspect every `out_of_gamut` row (band, region, area_pct, mean_excess_C). A small area far outside the
-reference gamut may be an intentional accent; a large area often needs a gentle pull into the palette with
-HSL, mask Saturation/Hue, or a light overlay. Judge in the image and record the keep-or-harmonise decision
-for every out-of-gamut row in the final report. Do not estimate Lab values or area by eye: measurements are
-hints, not ground truth, and the rendered images and context determine the decision.
-
-Check `skin` each round. Reduce saturation slightly and let highlights reflect the scene's light if needed;
-avoid an unnatural hue or magenta cast. Skin hue must stay within 45–55 degrees Lab or no more than 4 degrees
-farther from that interval than at the start. If `skin.ok=false`, return to a safe measured round using
-`style_restore_round`; if skin is unavailable, inspect visually without inventing a measurement.
+Inspect every `out_of_gamut` row. Small area far outside the reference gamut may stay as an accent; large
+areas are pulled into the palette. Record the keep-or-harmonise accent decision for every row in the final
+report. Do not estimate Lab values or areas by eye; measurements are hints, the rendered image decides.
+Check `skin` each round: hue within 45–55 degrees Lab, or no more than 4 degrees farther from that interval
+than at the start. If `skin.ok=false`, reduce the change or `style_restore_round`.
 
 ## Iteration, limits and reporting
 
-Treat the frozen target image and `chroma_de` as suggestions, not a score to chase. Prioritise the card,
-palette and natural skin. Respect `STEP_LIMIT` and its allowed values, `caps_hint` and direction-reversal
-limits. Compare after a small set of edits, and stop on `stop_suggested`, a satisfactory card, a plateau,
-or the budget. If a later round is worse, use `style_restore_round` with `best_round` when appropriate;
-it remains available after `ROUND_LIMIT`. Respect `BRIGHTNESS_LOCKED`, `TOO_MANY_SLIDERS` (25 globals) and
-`MASK_LIMIT` (four tool masks); don't work around them.
+The frozen target and `chroma_de` are hints, not a score; user feedback overrides them. Respect `STEP_LIMIT`
+(use `allowed`), `caps_hint`, `BRIGHTNESS_LOCKED`, `TOO_MANY_SLIDERS` (25) and `MASK_LIMIT` (4). Stop on
+`stop_suggested` or a satisfying card; if a later round is worse, `style_restore_round` to `best_round` (also
+after `ROUND_LIMIT`). Do not crop, rotate or delete region masks. Use `restart=true` only with the user's
+agreement; then report every `deleted_region_masks` entry. On `TARGET_CHANGED` ask the user to reselect the
+pinned photo.
 
-Do not crop or rotate during the session, or delete region masks. Request a new round 0 if sky or another
-region is needed; use `restart=true` only with the user's agreement. After restart, report every entry in
-`deleted_region_masks`, its mask name and parameters, and whether those adjustments were recreated. If
-`TARGET_CHANGED` reports a pinned photo, ask the user to reselect it; do not restart on your own. The pin
-expires 30 minutes after the last `style_compare`, when the loop rules also stop applying.
-
-Report changes, all accent decisions, rounds and elapsed time; ask for one rating and one line of feedback.
-Call `style_feedback` only after actual user feedback, then continue in the same session. If it reports
-`NEEDS_CONFIRM`, show the manual changes and get explicit agreement before confirming. Call
+Report the changes with their sizes, accent decisions, rounds and time; ask for one rating and one line of
+feedback. Call `style_feedback` only after real user feedback, translate it with the table above, and make
+the next change clearly visible. On `NEEDS_CONFIRM` show the manual changes and ask first. Call
 `revert_last(confirm=true)` only after the user explicitly agrees; never self-confirm.

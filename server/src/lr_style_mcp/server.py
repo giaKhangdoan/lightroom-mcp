@@ -310,23 +310,30 @@ def check_round_limit(data):
         state = data['style']
         if time.time() - state.get('stage_started_at', state.get('started_at', time.time())) >= 570 or (
                 state.get('round', 0) >= SOFT_ROUNDS + 2):
-            raise BridgeError('ROUND_LIMIT')
+            raise BridgeError('ROUND_LIMIT', hint='Stage time or round cap reached: report to the user, '
+                              'style_restore_round(best_round) if needed, and wait for feedback.')
 
 
-def step_size(key):
+def first_round(state):
+    """The first edits of a stage may be decisive; later rounds only refine (E2E: tiny steps looked unedited)."""
+    return len([r for r in state.get('rounds', []) if r.get('stage') == state.get('stage')]) <= 1
+
+
+def step_size(key, first=False):
     if key in ('Temperature', 'IncrementalTemperature'):
-        return 10
+        return 25 if first else 10
     if key in ('Tint', 'IncrementalTint'):
-        return 8
+        return 20 if first else 8
     if key == 'Exposure2012':
         return .3
     if key.startswith(('ColorGrade', 'SplitToning')):
-        return 20 if 'Hue' in key or 'Balance' in key else 10
-    if key.startswith(('HueAdjustment', 'SaturationAdjustment', 'LuminanceAdjustment')):
-        return 15
+        return (40 if first else 20) if 'Hue' in key or 'Balance' in key else (25 if first else 10)
+    if key.startswith(('HueAdjustment', 'SaturationAdjustment', 'LuminanceAdjustment')) or key in (
+            'ShadowTint', 'RedHue', 'RedSaturation', 'GreenHue', 'GreenSaturation', 'BlueHue', 'BlueSaturation'):
+        return 40 if first else 15
     if key in ('Contrast2012', 'Highlights2012', 'Shadows2012', 'Whites2012', 'Blacks2012',
                'Saturation', 'Vibrance'):
-        return 10
+        return 25 if first else 10
     return None
 
 
@@ -343,14 +350,15 @@ def check_steps(data, values, current):
     baseline = state.get('compare_settings', current)
     allowed = {}
     for key, value in values.items():
-        limit = step_size(key)
+        limit = step_size(key, first_round(state))
         if limit is None or not isinstance(value, (int, float)):
             continue
         base = baseline.get(key, current.get(key, 0))
         if not isinstance(base, (int, float)):
             continue
         raw_temp = key == 'Temperature' and base > 1000
-        lo, hi = (base - 400, base + 400) if raw_temp else (base - limit, base + limit)
+        kelvin = 1000 if first_round(state) else 400
+        lo, hi = (base - kelvin, base + kelvin) if raw_temp else (base - limit, base + limit)
         if len(rounds) >= 2:
             prev = rounds[-2].get('settings', {}).get(key, data['start_settings'].get(key, base))
             if isinstance(prev, (int, float)) and (base - prev) * (value - base) < 0:
@@ -399,7 +407,8 @@ def check_local(data, ident, values, current):
                local_values(state.get('compare_settings', current), ident))
     allowed = {}
     for key, value in values.items():
-        limit = .3 if key == 'local_Exposure' else 15
+        first = first_round(state)
+        limit = (.6 if first else .3) if key == 'local_Exposure' else (40 if first else 15)
         base = baseline[key]
         rounds = [r for r in state.get('rounds', []) if r.get('stage') == state.get('stage')]
         if len(rounds) >= 2:

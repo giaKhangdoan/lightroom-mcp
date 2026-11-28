@@ -21,10 +21,14 @@ def test_loop_guards_feedback_restore(backend, monkeypatch, tmp_path):
         assert isinstance(await app.style_compare(str(ref)), list)
         path, data = session.latest_style_open(backend.catalog_path, 'photo-1')
         base = backend.settings['IncrementalTemperature']
-        result = await app.lr_set_settings({'IncrementalTemperature': base + 25})
-        assert result['error']['code'] == 'STEP_LIMIT'
+        # First edits of a stage may be decisive (±25 Temp, ±40 HSL/Calibration); later rounds only refine.
+        result = await app.lr_set_settings({'IncrementalTemperature': base + 30})
+        assert result['error']['code'] == 'STEP_LIMIT' and result['error']['allowed']['IncrementalTemperature'] == [
+            base - 25, base + 25]
+        assert not (await app.lr_set_settings({'SaturationAdjustmentOrange': 40, 'RedHue': -40})).get('error')
         assert not (await app.lr_set_settings({'IncrementalTemperature': base + 8})).get('error')
         assert isinstance(await app.style_compare(str(ref)), list)
+        assert (await app.lr_set_settings({'SaturationAdjustmentOrange': 60}))['error']['code'] == 'STEP_LIMIT'
         assert (await app.lr_set_settings({'IncrementalTemperature': base}))['error']['code'] == 'STEP_LIMIT'
         assert not (await app.lr_set_settings({'IncrementalTemperature': base + 4})).get('error')
         assert 'settings' in await app.style_restore_round(0)
@@ -201,4 +205,31 @@ def test_elapsed_and_expiry(backend, monkeypatch, tmp_path):
         assert not result.get('error'), result
         assert (await app.revert_last(confirm=True))['restored'] == '100%'
         await app.bridge.close()
+    asyncio.run(run())
+
+
+@pytest.mark.lr
+def test_real_calibration():
+    if os.environ.get('LRSM_TEST_ALLOW_WRITES') != '1':
+        pytest.skip('Set LRSM_TEST_ALLOW_WRITES=1')
+
+    async def run():
+        written = False
+        try:
+            info = await app.bridge.call('ping')
+            photo = await app.selected()
+            if any(session.live_style(d, time.time()) for _, d in session.open_styles(info['catalog_path'])):
+                pytest.skip('Đang có phiên chép phong cách mở; hoàn tác hoặc đợi 30 phút rồi chạy lại')
+            values = {'RedHue': 20, 'BlueSaturation': 30, 'ShadowTint': -10}
+            result = await app.lr_set_settings(values)
+            print('Calibration:', result, flush=True)
+            written = not result.get('error')
+            assert written, result
+            assert {k: result['readback'][k] for k in values} == values
+        finally:
+            if written:  # never undo a session this test did not write
+                reverted = await app.revert_last(confirm=True)
+                print('Kết quả hoàn tác:', reverted, flush=True)
+                assert reverted['restored'] == '100%'
+            await app.bridge.close()
     asyncio.run(run())

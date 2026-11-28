@@ -45,7 +45,11 @@ def test_d9_key_table_matches_spike():
     actual = json.loads((PLUGIN / "keys.json").read_text(encoding="utf-8"))
     assert all(actual[key] == value for key, value in expected.items() if key != 'keys')
     assert all(actual['keys'][key] == value for key, value in expected['keys'].items())
-    assert len(actual['keys']) == len(expected['keys']) + 4
+    # +4 tone curves; +7 Calibration keys (written and read back on LrC 13.0.1, 2026-11-28).
+    calibration = ('ShadowTint', 'RedHue', 'RedSaturation', 'GreenHue', 'GreenSaturation', 'BlueHue',
+                   'BlueSaturation')
+    assert all((actual['keys'][key]['min'], actual['keys'][key]['max']) == (-100, 100) for key in calibration)
+    assert len(actual['keys']) == len(expected['keys']) + 4 + len(calibration)
     for suffix in ('', 'Red', 'Green', 'Blue'):
         curve = actual['keys']['ToneCurvePV2012' + suffix]
         assert (curve['type'], curve['min'], curve['max'], curve['step'], curve['default']) == (
