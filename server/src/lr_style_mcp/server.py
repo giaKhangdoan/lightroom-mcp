@@ -1009,7 +1009,7 @@ def range_sample(lab):
                                               .458 + .01082 * b + .00134 * light)]
 
 
-def range_component(kind, lab, sx, sy, refine, offset=0.):
+def range_component(kind, lab, sx, sy, refine, light=None):
     component = {'What': 'Mask/RangeMask', 'MaskID': str(uuid.uuid4()).upper(),
                  'MaskSyncID': uuid.uuid4().hex.upper(), 'MaskActive': True, 'MaskInverted': False,
                  'MaskValue': 1, 'MaskBlendMode': 0}
@@ -1017,9 +1017,10 @@ def range_component(kind, lab, sx, sy, refine, offset=0.):
         c1, c2, c3 = range_sample(lab)
         component.update(MaskName='Color Range', CorrectionRangeMask={
             'Type': 1, 'Version': 3, 'SampleType': 0, 'Invert': False, 'ColorAmount': refine / 100,
-            'PointModels': [f'{min(max(c1 + offset, 0), 1):.6f} {c2:.6f} {c3:.6f} {sx:.6f} {sy:.6f} 0']})
+            'PointModels': [f'{min(max(c1 if light is None else light, 0), 1):.6f} {c2:.6f} {c3:.6f} '
+                            f'{sx:.6f} {sy:.6f} 0']})
     else:
-        centre = float(np.clip(lab[0] / 100 + offset, 0, 1))
+        centre = float(np.clip(lab[0] / 100 if light is None else light, 0, 1))
         # LumRange is L*/100 (chart spike 2026-11-29); refine 50 selects about +-10 L* around the sample.
         full, soft = .05 * max(refine, 1) / 50, .05 * max(refine, 1) / 50
         points = [centre - full - soft, centre - full, centre + full, centre + full + soft]
@@ -1116,8 +1117,10 @@ async def mask_range(kind: str, x: float, y: float, refine: float = 50, within: 
                 data['style'].setdefault('new_masks', []).append(ident)
             save_session(path, data)
             try:
-                for offset in (0., -.08, .08):
-                    component = range_component(kind, lab, sx, sy, refine, offset)
+                base_l = srgb_to_lab(base)[..., 0]
+                light = range_sample(lab)[0] if kind == 'color' else lab[0] / 100
+                for _ in range(3):
+                    component = range_component(kind, lab, sx, sy, refine, light)
                     await write(component, True)
                     render_paths.append(await preview(photo))
                     after = load_image(render_paths[-1]).rgb
@@ -1127,8 +1130,12 @@ async def mask_range(kind: str, x: float, y: float, refine: float = 50, within: 
                               'selected_pct': round(float((selected_map > .5).mean()) * 100, 1)}
                     if best is None or at_point > best[1]['at_point']:
                         best = (component, result, selected_map)
-                    if at_point >= .6:
+                    if at_point >= .6 or not (selected_map > .5).any():
                         break
+                    # LR measures lightness relative to the photo's own range (eval 2026-11-29: a dark photo asked
+                    # for L 60 got L 30), so rescale by what was actually selected and try again.
+                    realised = float(np.median(base_l[selected_map > .5]))
+                    light = float(np.clip(light * max(lab[0], 1) / max(realised, 1), .02, 1))
                 component, coverage, selected_map = best
                 await write(component, False)
             except BaseException:
