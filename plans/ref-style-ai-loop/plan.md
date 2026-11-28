@@ -225,3 +225,5 @@ Các điểm lệch spec / quyết định mở, hỏi cùng lúc với quyết 
 ## Quyết định phase 16 – thời gian render vùng (người dùng, 2026-11-28)
 
 Đo trên LrC 13.0.1 (plugin 0.5.7): ảnh mẫu chỉ Subject 10,6–14,0 s (9/10 lượt), lượt đầu khi AI mask khởi động lạnh 16,8 s; Subject+Sky 21–25 s; ảnh người dùng 7,9 s. Người dùng: "không nhất thiết là ép 15 giây". Ngưỡng test: ảnh mẫu ≤ 15 s cho lượt đã khởi động, ≤ 20 s cho lượt đầu; ảnh người dùng giữ ≤ 10 s. Ảnh mẫu chỉ render vùng một lần (cache theo hash).
+
+Cập nhật 2026-11-28 (plugin 0.5.9, đo lại): 14.jpg 11,2–12,5 s (lượt đầu 23,3 s có thử lại Subject); 13.jpg 14,0–20,0 s vì riêng tạo mask Subject (chủ thể nhỏ) mất 6–9,5 s. Theo ý người dùng không ép 15 s: ngưỡng test ảnh mẫu ≤ 20 s, lượt đầu ≤ 25 s (chỉ tốn một lần mỗi ảnh mẫu, có cache). Subject+Sky trên ảnh không có trời có thể bị hộp thoại "No sky detected" chặn → vòng 0 chỉ xin Sky khi Codex thấy ảnh mẫu có trời.
