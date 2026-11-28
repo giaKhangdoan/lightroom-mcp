@@ -220,7 +220,7 @@ def test_every_mcp_tool_respects_mask_write_boundary(backend, monkeypatch, tmp_p
         await app.server.call_tool('add_light', {'kind': 'radial', 'x': .25, 'y': .25})
         await app.server.call_tool('revert_last', {})
         names = set(calls) | {'mask_set', 'mask_delete', 'add_light', 'revert_last', 'style_compare',
-                              'style_draft', 'style_feedback', 'style_restore_round'}
+                              'style_draft', 'style_feedback', 'style_restore_round', 'mask_range'}
         assert {tool.name for tool in await app.server.list_tools()} == names
         writes = [(cmd, args) for cmd, args in backend.commands if cmd == 'masks_write']
         assert len(writes) == 2 and 'append' in writes[0][1] and 'replace' in writes[1][1]
@@ -547,3 +547,55 @@ def test_real_local_params(monkeypatch):
             await app.bridge.close()
         assert time.monotonic() - start <= 20
     run(check())
+
+
+def test_mask_range_creates_owned_mask_without_probe(backend, monkeypatch):
+    async def check():
+        monkeypatch.setattr(app, 'bridge', Bridge(backend.path))
+        assert (await app.mask_range('hue', .5, .5))['error']['code'] == 'INVALID_ARGUMENT'
+        assert (await app.mask_range('color', 1.5, .5))['error']['code'] == 'INVALID_ARGUMENT'
+        original = backend.settings.get('MaskGroupBasedCorrections', [])
+        for kind in ('color', 'luminance'):
+            result = await app.mask_range(kind, .3, .7)
+            assert result['mask_id'] and 'at_point' in result and len(result['sample_lab']) == 3, result
+        masks = backend.settings['MaskGroupBasedCorrections']
+        ranges = [m for m in masks if m['CorrectionMasks'][0]['What'] == 'Mask/RangeMask']
+        assert [m['CorrectionMasks'][0]['CorrectionRangeMask']['Type'] for m in ranges] == [1, 2]
+        # The temporary darkening used to measure coverage must not stay on the photo.
+        assert all('LocalExposure2012' not in m for m in ranges)
+        c1, c2, c3 = app.range_sample([55, 20, 10])
+        assert .5 < c1 < .6 and c2 > .7 and c3 > .6
+        assert (await app.revert_last(confirm=True))['masks_restored'] == '100%'
+        assert backend.settings.get('MaskGroupBasedCorrections', []) == original
+        await app.bridge.close()
+    asyncio.run(check())
+
+
+@pytest.mark.lr
+def test_real_mask_range():
+    if os.environ.get('LRSM_TEST_ALLOW_WRITES') != '1':
+        pytest.skip('Set LRSM_TEST_ALLOW_WRITES=1')
+
+    async def check():
+        made = False
+        try:
+            name = (await app.selected()).get('file_name', '')
+            if 'd14_1' not in name:
+                pytest.skip(f'Chọn d14_1.jpg trong Develop (đang chọn {name})')
+            # d14_1: brick floor bottom centre, wooden column left, bright doorway centre.
+            for kind, x, y in (('color', .5, .93), ('color', .1, .55), ('luminance', .5, .45)):
+                started = time.monotonic()
+                result = await app.mask_range(kind, x, y)
+                made = made or 'mask_id' in result
+                print(kind, (x, y), round(time.monotonic() - started, 1), 's', result, flush=True)
+                assert 'mask_id' in result, result
+            input('Xem panel Masking: 3 mask Range mới; bật Show Overlay từng mask, xem có đúng sàn / cột / vùng sáng '
+                  'không. Nhấn Enter: ')
+        finally:
+            if made:
+                reverted = await app.revert_last(confirm=True)
+                print('Kết quả hoàn tác:', reverted, flush=True)
+                assert reverted['masks_restored'] == '100%'
+            await app.bridge.close()
+    asyncio.run(check())
+

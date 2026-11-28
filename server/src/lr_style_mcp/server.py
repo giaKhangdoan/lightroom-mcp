@@ -994,6 +994,134 @@ async def add_light(kind: str, x: float, y: float, size: float = .2, angle: floa
             return error(exc)
 
 
+
+def range_sample(lab):
+    """Lab of a rendered colour -> Color Range PointModels numbers (fit on the calibration chart, spike
+    2026-11-29, rmse ~0.03; the chart has no colours darker than L* 30, hence the coverage check)."""
+    light, a, b = (float(v) for v in lab)
+    return [float(np.clip(v, 0, 1)) for v in (.0119 * light - .078, .535 + .01066 * a,
+                                              .458 + .01082 * b + .00134 * light)]
+
+
+def range_component(kind, lab, sx, sy, refine, offset=0.):
+    component = {'What': 'Mask/RangeMask', 'MaskID': str(uuid.uuid4()).upper(),
+                 'MaskSyncID': uuid.uuid4().hex.upper(), 'MaskActive': True, 'MaskInverted': False,
+                 'MaskValue': 1, 'MaskBlendMode': 0}
+    if kind == 'color':
+        c1, c2, c3 = range_sample(lab)
+        component.update(MaskName='Color Range', CorrectionRangeMask={
+            'Type': 1, 'Version': 3, 'SampleType': 0, 'Invert': False, 'ColorAmount': refine / 100,
+            'PointModels': [f'{min(max(c1 + offset, 0), 1):.6f} {c2:.6f} {c3:.6f} {sx:.6f} {sy:.6f} 0']})
+    else:
+        centre = float(np.clip(lab[0] / 100 + offset, 0, 1))
+        full, soft = .1 + .25 * (refine - 50) / 100, .25
+        points = [centre - full - soft, centre - full, centre + full, centre + full + soft]
+        component.update(MaskName='Luminance Range', CorrectionRangeMask={
+            'Type': 2, 'Version': 3, 'SampleType': 0, 'Invert': False,
+            'LumRange': ' '.join(f'{min(max(v, 0), 1):.6f}' for v in points),
+            'LuminanceDepthSampleInfo': f'0 {sx:.6f} {sy:.6f}'})
+    return component
+
+
+@server.tool()
+async def mask_range(kind: str, x: float, y: float, refine: float = 50) -> dict:
+    """Create a Color Range or Luminance Range mask sampled at display point (x, y), e.g. the floor or a
+    column, then set its look with mask_set. Returns how much of the image it selects (check the result)."""
+    if kind not in ('color', 'luminance') or not number_in(x, 0, 1) or not number_in(y, 0, 1)             or not number_in(refine, 0, 100):
+        return error(BridgeError('INVALID_ARGUMENT', 'kind color|luminance, x/y 0..1, refine 0..100'))
+    if operation_lock.locked() or pending_render is not None:
+        return error(BridgeError('BUSY'))
+    async with operation_lock:
+        render_paths = []
+        try:
+            info = await bridge.call('ping')
+            if not info.get('catalog_allowed'):
+                raise BridgeError('CATALOG_NOT_ALLOWED')
+            photo = await selected()
+            check_style_pin(info, photo)
+            found = (session.latest_style_open(info['catalog_path'], photo['photo_id']) or
+                     session.latest(info['catalog_path'], photo['photo_id']))
+            check_mask_budget(found)
+            if found:
+                check_round_limit(found[1])
+            path, data = await mask_session(photo, info['catalog_path'], found)
+            render_paths.append(await preview(photo))
+            base = load_image(render_paths[-1]).rgb
+            h, w = base.shape[:2]
+            px, py, r = int(x * (w - 1)), int(y * (h - 1)), max(2, int(.01 * max(h, w)))
+            window = srgb_to_lab(base[max(0, py - r):py + r + 1, max(0, px - r):px + r + 1])
+            lab = np.median(window.reshape(-1, 3), axis=0)
+            sx, sy = sensor_point(x, y, data['last_written_settings'])
+            ident = str(uuid.uuid4()).upper()
+            data['masks_touched'] = True
+            save_session(path, data)
+
+            def entry(component, probe):
+                # A strong temporary darkening makes the selection measurable; it is removed before returning.
+                value = {'What': 'Correction', 'CorrectionID': ident, 'CorrectionSyncID': uuid.uuid4().hex.upper(),
+                         'CorrectionName': component['MaskName'], 'CorrectionActive': True, 'CorrectionAmount': 1,
+                         'CorrectionReferenceX': sx, 'CorrectionReferenceY': sy, 'CorrectionMasks': [component]}
+                if probe:
+                    value['LocalExposure2012'] = -.5
+                return value
+
+            def luma(rgb):
+                return (np.where(rgb <= .04045, rgb / 12.92, ((rgb + .055) / 1.055) ** 2.4)
+                        @ np.array([.2126, .7152, .0722]))
+
+            before = await bridge.call('get_settings', photo_id=photo['photo_id'])
+            others = before.get('MaskGroupBasedCorrections') or []
+            best = None
+
+            appended = False
+
+            async def write(component, probe):
+                # LR's own entries read back exactly; a new entry may gain keys, so it is appended, never replaced.
+                nonlocal appended
+                if appended:
+                    await bridge.call('masks_write', photo_id=photo['photo_id'], replace=others, timeout=45)
+                appended = True
+                await bridge.call('masks_write', photo_id=photo['photo_id'], append=entry(component, probe),
+                                  timeout=45)
+
+            data.setdefault('tool_masks', []).append(ident)
+            if session.live_style(data, time.time()):
+                data['style'].setdefault('new_masks', []).append(ident)
+            save_session(path, data)
+            try:
+                for offset in (0., -.08, .08):
+                    component = range_component(kind, lab, sx, sy, refine, offset)
+                    await write(component, True)
+                    render_paths.append(await preview(photo))
+                    after = load_image(render_paths[-1]).rgb
+                    selected_map = np.clip((1 - luma(after) / np.maximum(luma(base), 1e-4)) / .75, 0, 1)
+                    at_point = float(selected_map[max(0, py - r):py + r + 1, max(0, px - r):px + r + 1].mean())
+                    result = {'at_point': round(at_point, 2),
+                              'selected_pct': round(float((selected_map > .5).mean()) * 100, 1)}
+                    if best is None or at_point > best[1]['at_point']:
+                        best = (component, result)
+                    if at_point >= .6:
+                        break
+                component, coverage = best
+                await write(component, False)
+            except BaseException:
+                with anyio.CancelScope(shield=True):
+                    await bridge.call('masks_write', photo_id=photo['photo_id'], replace=others, timeout=45)
+                    data['tool_masks'].remove(ident)
+                    save_session(path, data)
+                raise
+            data['last_written_settings'] = await stable_settings(photo['photo_id'], before)
+            save_session(path, data)
+            return {'mask_id': ident, 'kind': kind, 'sample_lab': [round(float(v), 1) for v in lab], **coverage,
+                    'hint': None if coverage['at_point'] >= .6 else
+                    'The sampled point is weakly selected; try another point or a higher refine.'}
+        except (BridgeError, ValueError, OSError, TypeError) as exc:
+            return error(exc)
+        finally:
+            for render_path in render_paths:
+                render_path.unlink(missing_ok=True)
+
+
 def style_archive(path, arrays):
     name = None
     try:
