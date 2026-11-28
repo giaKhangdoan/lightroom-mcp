@@ -77,6 +77,9 @@ Codex CLI 0.171.0 đã nhận và xem trực tiếp ảnh trả về trong thử
   30 phút từ lần so sánh cuối; để gỡ ghim, hoàn tác khi người dùng đồng ý, đợi hết hạn, hoặc dùng
   `restart=true` để bắt đầu lại khi người dùng yêu cầu. `detail=true` trả thêm số liệu đầy đủ;
   `brightness='match'` chỉ dùng khi người dùng yêu cầu.
+- `style_restore_round(round)` restores the settings and masks of a measured round in the current stage.
+- `style_feedback(note, strength=None, brightness=None, confirm=false)` continues after user feedback;
+  confirm manual changes before using `confirm=true`, so revert still restores the original photo.
 - `style_draft()` chạy ngay sau vòng 0 (hoặc 1) của `style_compare`: một bản nháp WB + Color Grading có biên
   từ gains, kiểm bằng một render, chỉ giữ khi `zone_distance` và `chroma_de` cùng giảm (`kept`), nếu không
   trả về giá trị cũ. Mỗi giai đoạn chỉ một lần; `skipped` liệt kê slider cần probe trong phiên (WB của RAW).
@@ -102,6 +105,10 @@ Codex CLI 0.171.0 đã nhận và xem trực tiếp ảnh trả về trong thử
 | `LR_BLOCKED` | LR không phản hồi kịp. | Đóng hộp thoại LR, chờ render và thử lại. |
 | `LR_BUSY` | LR đang bận hoặc client khác kết nối. | Đóng client khác và hộp thoại LR, rồi thử lại. |
 | `LR_NOT_CONNECTED` | Chưa kết nối được plugin. | Mở LR và bật plugin; xem hướng dẫn khởi động bên dưới. |
+| `STEP_LIMIT` | Slider change exceeds the round limit. | Choose a value in `allowed`. |
+| `ROUND_LIMIT` | The stage exceeded its time or round limit. | Restore the best round or wait for feedback. |
+| `BRIGHTNESS_LOCKED` | Brightness is locked. | Unlock only at the user's request. |
+| `TOO_MANY_SLIDERS` | More than 25 global sliders would be changed. | Reduce the number of sliders. |
 | `MASK_LIMIT` | Phiên phong cách đã đủ bốn mask của công cụ. | Xóa mask không cần thiết hoặc bắt đầu lại. |
 | `MASK_DELETE_FAILED` | Mask vẫn còn sau lệnh xoá. | Kiểm tra mask trong LR, thử lại hoặc dùng snapshot. |
 | `MASK_NOT_FOUND` | Không tìm thấy ID mask. | Gọi `mask_list` và dùng ID hiện có. |
@@ -111,7 +118,6 @@ Codex CLI 0.171.0 đã nhận và xem trực tiếp ảnh trả về trong thử
 | `NEEDS_DEVELOP` | Khôi phục snapshot cần Develop. | Nhấn D trong LR rồi thử lại. |
 | `NO_STYLE_SESSION` | No live style session for the selected photo. | Run `style_compare` round 0. |
 | `DRAFT_ALREADY_DONE` | A draft has already been attempted in this stage. | Continue editing or restart. |
-| `SLIDER_LIMIT` | The session would exceed 25 global sliders. | Start a new session if appropriate. |
 | `NOT_CALIBRATED` | Chưa có file gains. | Chạy calibration ở trên. |
 | `NOT_OWNED` | Mask cần xoá không do phiên hiện tại tạo. | Chỉ xoá mask do phiên hiện tại tạo. |
 | `NO_DETECTION` | AI không tìm thấy vùng cần tạo mask. | Kiểm tra ảnh và hộp thoại LR, chọn vùng khác. |

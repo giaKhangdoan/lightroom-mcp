@@ -220,7 +220,7 @@ def test_every_mcp_tool_respects_mask_write_boundary(backend, monkeypatch, tmp_p
         await app.server.call_tool('add_light', {'kind': 'radial', 'x': .25, 'y': .25})
         await app.server.call_tool('revert_last', {})
         names = set(calls) | {'mask_set', 'mask_delete', 'add_light', 'revert_last', 'style_compare',
-                              'style_draft'}
+                              'style_draft', 'style_feedback', 'style_restore_round'}
         assert {tool.name for tool in await app.server.list_tools()} == names
         writes = [(cmd, args) for cmd, args in backend.commands if cmd == 'masks_write']
         assert len(writes) == 2 and 'append' in writes[0][1] and 'replace' in writes[1][1]

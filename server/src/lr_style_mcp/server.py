@@ -279,6 +279,121 @@ def adopt_drift(path, data, current):
     save_session(path, data)
 
 
+def soft_rounds(round_seconds):
+    return max(6, min(12, math.floor(540 / round_seconds)))
+
+
+# eval/results.md: ref-style token, 189 s for round 0 plus one edit and round 1 (~90 s/round).
+SOFT_ROUNDS = soft_rounds(90)
+
+
+def check_round_limit(data):
+    if session.live_style(data, time.time()):
+        state = data['style']
+        if time.time() - state.get('stage_started_at', state.get('started_at', time.time())) >= 570 or (
+                state.get('round', 0) >= SOFT_ROUNDS + 2):
+            raise BridgeError('ROUND_LIMIT')
+
+
+def step_size(key):
+    if key in ('Temperature', 'IncrementalTemperature'):
+        return 10
+    if key in ('Tint', 'IncrementalTint'):
+        return 8
+    if key == 'Exposure2012':
+        return .3
+    if key.startswith(('ColorGrade', 'SplitToning')):
+        return 20 if 'Hue' in key or 'Balance' in key else 10
+    if key.startswith(('HueAdjustment', 'SaturationAdjustment', 'LuminanceAdjustment')):
+        return 15
+    if key in ('Contrast2012', 'Highlights2012', 'Shadows2012', 'Whites2012', 'Blacks2012',
+               'Saturation', 'Vibrance'):
+        return 10
+    return None
+
+
+def check_steps(data, values, current):
+    if not session.live_style(data, time.time()):
+        return
+    check_round_limit(data)
+    state = data['style']
+    if 'Exposure2012' in values and state.get('brightness', 'keep') != 'match':
+        raise BridgeError('BRIGHTNESS_LOCKED')
+    if len(set(data['written_keys']) | set(values)) > 25:
+        raise BridgeError('TOO_MANY_SLIDERS')
+    rounds = [r for r in state.get('rounds', []) if r.get('stage') == state.get('stage')]
+    baseline = state.get('compare_settings', current)
+    allowed = {}
+    for key, value in values.items():
+        limit = step_size(key)
+        if limit is None or not isinstance(value, (int, float)):
+            continue
+        base = baseline.get(key, current.get(key, 0))
+        if not isinstance(base, (int, float)):
+            continue
+        raw_temp = key == 'Temperature' and base > 1000
+        lo, hi = (base - 400, base + 400) if raw_temp else (base - limit, base + limit)
+        if len(rounds) >= 2:
+            prev = rounds[-2].get('settings', {}).get(key, data['start_settings'].get(key, base))
+            if isinstance(prev, (int, float)) and (base - prev) * (value - base) < 0:
+                step = bridge.keys['keys'][key].get('step', 1)
+                if raw_temp and prev > 0:
+                    mired = 1e6 / base
+                    half = abs(mired - 1e6 / prev) / 2
+                    if value > base:
+                        hi = min(hi, max(base + step, 1e6 / max(mired - half, 1e-9)))
+                    else:
+                        lo = max(lo, min(base - step, 1e6 / (mired + half)))
+                else:
+                    limit = max(step, min(limit, abs(base - prev) / 2))
+                    lo, hi = base - limit, base + limit
+        if value < lo - 1e-9 or value > hi + 1e-9:
+            allowed[key] = [lo, hi]
+    if allowed:
+        raise BridgeError('STEP_LIMIT', allowed=allowed)
+
+
+def local_values(settings, ident):
+    entry = next((m for m in settings.get('MaskGroupBasedCorrections', []) or []
+                  if m.get('CorrectionID') == ident), {})
+    result = {}
+    for name, (sdk, _, _) in LOCAL_PARAMS.items():
+        value = entry.get('params', {}).get(sdk)
+        if value is None:
+            key = {'Exposure': 'LocalExposure2012', 'Contrast': 'LocalContrast2012',
+                   'Highlights': 'LocalHighlights2012', 'Shadows': 'LocalShadows2012',
+                   'Whites': 'LocalWhites2012', 'Blacks': 'LocalBlacks2012',
+                   'Clarity': 'LocalClarity2012', 'Temp': 'LocalTemperature',
+                   'Amount': 'CorrectionAmount'}.get(name, 'Local' + name)
+            value = entry.get(key, 1 if name == 'Amount' else 0)
+            value *= 4 if name == 'Exposure' else 180 if name == 'Hue' else 100
+        result[sdk] = value
+    return result
+
+
+def check_local(data, ident, values, current):
+    if not session.live_style(data, time.time()):
+        return
+    state = data['style']
+    if ident in state.get('new_masks', []):
+        return
+    baseline = state.get('local_baselines', {}).get(ident,
+               local_values(state.get('compare_settings', current), ident))
+    allowed = {}
+    for key, value in values.items():
+        limit = .3 if key == 'local_Exposure' else 15
+        base = baseline[key]
+        rounds = [r for r in state.get('rounds', []) if r.get('stage') == state.get('stage')]
+        if len(rounds) >= 2:
+            previous = local_values(rounds[-2].get('settings', {}), ident)[key]
+            if (base - previous) * (value - base) < 0:
+                limit = max(.01 if key == 'local_Exposure' else 1, min(limit, abs(base - previous) / 2))
+        if abs(value - base) > limit + 1e-9:
+            allowed[key] = [base - limit, base + limit]
+    if allowed:
+        raise BridgeError('STEP_LIMIT', allowed=allowed)
+
+
 async def open_session(catalog, photo, settings, timeout=None):
     try:
         path, data = session.create(catalog, photo, settings)
@@ -337,6 +452,7 @@ async def lr_set_settings(settings: dict) -> dict:
                 if not found or session.differences(current, found[1]['last_written_settings'], bridge.keys):
                     found = await open_session(info['catalog_path'], photo, current)
             path, data = found
+            check_steps(data, settings, current)
             # Return partial failures to preserve the existing public contract.
             data['written_keys'] = sorted(set(data['written_keys']) | set(settings))
             save_session(path, data)
@@ -659,6 +775,8 @@ async def mask_operation(command, args, write=True, owned=False):
             check_style_pin(info, photo)
             found = (session.latest_style_open(info['catalog_path'], photo['photo_id']) or
                      session.latest(info['catalog_path'], photo['photo_id']))
+            if found:
+                check_round_limit(found[1])
             if owned and (not found or args['mask_id'] not in found[1].get('tool_masks', [])):
                 raise BridgeError('NOT_OWNED')
             if command == 'mask_create':
@@ -666,6 +784,8 @@ async def mask_operation(command, args, write=True, owned=False):
             path, data = await mask_session(photo, info['catalog_path'], found)
             if owned and args['mask_id'] not in data.get('tool_masks', []):
                 raise BridgeError('NOT_OWNED')
+            if command == 'mask_set':
+                check_local(data, args['mask_id'], args['params'], data['last_written_settings'])
             touched = data.get('masks_touched', False)
             data['masks_touched'] = True
             save_session(path, data)
@@ -681,11 +801,21 @@ async def mask_operation(command, args, write=True, owned=False):
                 raise
             if command == 'mask_create':
                 data.setdefault('tool_masks', []).append(result['mask_id'])
+                if session.live_style(data, time.time()):
+                    data['style'].setdefault('new_masks', []).append(result['mask_id'])
                 save_session(path, data)
             if not result.get('changed', True):
                 before = None
             data['last_written_settings'] = await stable_settings(photo['photo_id'], before)
+            if command == 'mask_set' and data.get('style'):
+                state = data['style']
+                if args['mask_id'] in state.get('new_masks', []):
+                    state['new_masks'].remove(args['mask_id'])
+                    state.setdefault('local_baselines', {})[args['mask_id']] = local_values(
+                        data['last_written_settings'], args['mask_id'])
             if command == 'mask_delete':
+                if data.get('style'):
+                    data['style'].setdefault('all_tool_masks', []).append(args['mask_id'])
                 data['tool_masks'].remove(args['mask_id'])
             save_session(path, data)
             return result
@@ -763,6 +893,8 @@ async def add_light(kind: str, x: float, y: float, size: float = .2, angle: floa
             found = (session.latest_style_open(info['catalog_path'], photo['photo_id']) or
                      session.latest(info['catalog_path'], photo['photo_id']))
             check_mask_budget(found)
+            if found:
+                check_round_limit(found[1])
             path, data = await mask_session(photo, info['catalog_path'], found)
             settings = data['last_written_settings']
             sx, sy = sensor_point(x, y, settings)
@@ -802,10 +934,13 @@ async def add_light(kind: str, x: float, y: float, size: float = .2, angle: floa
             entry.update({key: value for key, value in local.items() if value})
             data['masks_touched'] = True
             save_session(path, data)
+            before = await bridge.call('get_settings', photo_id=photo['photo_id'])
             await bridge.call('masks_write', photo_id=photo['photo_id'], append=entry)
             data.setdefault('tool_masks', []).append(ident)
+            if session.live_style(data, time.time()):
+                data['style'].setdefault('new_masks', []).append(ident)
             save_session(path, data)
-            data['last_written_settings'] = await stable_settings(photo['photo_id'])
+            data['last_written_settings'] = await stable_settings(photo['photo_id'], before)
             save_session(path, data)
             return {'mask_id': ident, 'sensor_point': [sx, sy],
                     'warning': 'CropAngle conversion is unverified on Lightroom' if settings.get('CropAngle') else None}
@@ -923,7 +1058,7 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
         try:
             info = await bridge.call('ping')
             photo = await selected()
-            if not restart:
+            if not restart:  # restart is how the user releases the pin (phase 18)
                 check_style_pin(info, photo)
             if not info.get('catalog_allowed'):
                 raise BridgeError('CATALOG_NOT_ALLOWED')
@@ -1047,7 +1182,8 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                 data['style'] = {'style_photo_id': photo['photo_id'], 'ref_sha1': sha,
                                  'ref_path': str(ref_path), 'regions': regions, 'brightness': brightness,
                                  'round': 0, 'stage': 1, 'started_at': now, 'last_compare_at': now,
-                                 'rounds': [], 'region_mask_ids': cur_regions.get('region_mask_ids', {}),
+                                 'rounds': [], 'new_masks': list(cur_regions.get('region_mask_ids', {}).values()),
+                                 'region_mask_ids': cur_regions.get('region_mask_ids', {}),
                                  'confidence': {name: {k: round(v, 2) if isinstance(v, float) else v
                                                        for k, v in (result.get('confidence') or {}).items()}
                                                 for name, result in (('reference', ref_regions),
@@ -1091,6 +1227,33 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
             history = {'round': data['style']['round'], 'stage': data['style']['stage'], 't': time.time(),
                        'chroma_de': de, 'zone_distance': zone_distance, 'skin_hue': hue, 'skin_ok': ok,
                        'median_l_shift': median_shift, 'settings': {k: current.get(k) for k in keys}}
+            stage_rounds = [r for r in previous_rounds if r.get('stage') == data['style']['stage']] + [history]
+            eligible = [r for r in stage_rounds
+                        if r.get('skin_ok') is not False and r.get('zone_distance') is not None]
+            best = min(eligible, key=lambda r: r['zone_distance'])['round'] if eligible else None
+            stop = None
+            if time.time() - data['style'].get('stage_started_at', data['style']['started_at']) >= 510:
+                stop = 'time'
+            elif history['round'] >= SOFT_ROUNDS:
+                stop = 'round_cap'
+            elif len(stage_rounds) >= 3:
+                recent = stage_rounds[-3:]
+                if all((a['chroma_de']['all'] - b['chroma_de']['all'] < min(.3, .02 * a['chroma_de']['all'])
+                        and a['zone_distance'] - b['zone_distance'] < min(.3, .02 * a['zone_distance']))
+                       for a, b in zip(recent, recent[1:])):
+                    stop = 'plateau'
+            caps = {}
+            if len(stage_rounds) >= 2:
+                prior = stage_rounds[-2].get('settings', {})
+                for key, value in history['settings'].items():
+                    raw_temp = key == 'Temperature' and isinstance(value, (int, float)) and value > 1000
+                    limit = 400 if raw_temp else step_size(key)
+                    old = prior.get(key, data['start_settings'].get(key))
+                    if limit is not None and isinstance(value, (int, float)) and isinstance(old, (int, float)):
+                        delta = value - old
+                        step = bridge.keys['keys'][key].get('step', 1)
+                        if delta and max(step, abs(delta) / 2) < limit:
+                            caps[key] = max(step, abs(delta) / 2)
             weights = style.region_weights(current_alpha, cur_lab.shape[:2])
             outside = style.out_of_gamut(cur_lab, current_image.rgb, weights, ref_measure['gamut'])
             compact_outside = [{k: ([round(n, 1) for n in v] if isinstance(v, list) else
@@ -1108,8 +1271,8 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                                'start': round(start_hue, 1) if start_hue is not None else None, 'ok': ok},
                       'out_of_gamut': compact_outside[:6 if first else 3],
                       'median_l_shift': round(median_shift, 1), 'masks': f"{len(data['tool_masks'])}/4",
-                      'sliders': f"{len(data['written_keys'])}/25", 'stop_suggested': None,
-                      'best_round': None, 'caps_hint': None}
+                      'sliders': f"{len(data['written_keys'])}/25", 
+                      'best_round': best, 'caps_hint': caps, 'stop_suggested': stop}
             if first:
                 result.update(palette={'reference': short_palette(ref_measure['palette']),
                                        'current': short_palette(cur_measure['palette']),
@@ -1144,6 +1307,9 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
             data['style']['last_compare_at'] = time.time()
             data['style']['rounds'].append(history)
             data['style']['compare_settings'] = current
+            if not first:
+                data['style']['new_masks'] = []
+                data['style']['local_baselines'] = {}
             if first and data.get('restart_pending'):
                 data.setdefault('deleted_region_masks_log', []).extend(data.pop('restart_pending'))
             save_session(path, data)
@@ -1177,10 +1343,13 @@ async def style_draft() -> dict:
                 raise BridgeError('NO_STYLE_SESSION')
             path, data = found
             state = data['style']
+            check_round_limit(data)
             if state.get('draft_stage') == state['stage']:
                 raise BridgeError('DRAFT_ALREADY_DONE')
             if state['round'] not in (0, 1):
                 raise BridgeError('INVALID_ARGUMENT', hint='style_draft only runs right after round 0 or 1.')
+            if not any(r.get('stage') == state['stage'] for r in state['rounds']) and state['stage'] > 1:
+                raise BridgeError('INVALID_ARGUMENT', hint='Run style_compare in this stage before drafting.')
             current = await bridge.call('get_settings', photo_id=photo['photo_id'])
             if session.differences(current, state.get('compare_settings', {}), bridge.keys):
                 adopt_drift(path, data, current)
@@ -1208,7 +1377,7 @@ async def style_draft() -> dict:
             if not values:
                 return {'settings': {}, 'kept': False, 'status': 'draft_empty', 'skipped': skipped}
             if len(set(data['written_keys']) | set(values)) > 25:
-                raise BridgeError('SLIDER_LIMIT', hint='The draft would exceed 25 session sliders.')
+                raise BridgeError('TOO_MANY_SLIDERS', hint='The draft would exceed 25 session sliders.')
             def zone_measure(lab):
                 rgb = lab_to_srgb(lab)
                 lab = srgb_to_lab(rgb)
@@ -1244,11 +1413,17 @@ async def style_draft() -> dict:
                     save_session(path, data)
                 raise
             state['round'] += 1
+            draft_hue = (style.measure(lab_to_srgb(after_lab), alpha)['skin']['hue'] if kept
+                         else state['rounds'][-1].get('skin_hue'))
             history = {'round': state['round'], 'stage': state['stage'], 't': time.time(),
                        'chroma_de': after_de if kept else before_de,
                        'zone_distance': after_zone if kept else before_zone,
-                       'settings': {k: data['last_written_settings'].get(k) for k in data['written_keys']}}
+                       'skin_hue': draft_hue, 'skin_ok': skin_ok(draft_hue, state.get('skin_start')),
+                       'settings': {k: data['last_written_settings'].get(k) for k in
+                                    set(data['written_keys']) | {'MaskGroupBasedCorrections'}}}
             state['rounds'].append(history)
+            state['compare_settings'] = data['last_written_settings']
+            state['new_masks'], state['local_baselines'] = [], {}
             save_session(path, data)
             return {'settings': values, 'zone_distance': {'before': before_zone, 'after': after_zone},
                     'chroma_de': {'before': before_de, 'after': after_de}, 'kept': kept,
@@ -1258,6 +1433,105 @@ async def style_draft() -> dict:
         finally:
             if render_path:
                 render_path.unlink(missing_ok=True)
+
+
+@server.tool()
+async def style_feedback(note: str, strength: float | None = None, brightness: str | None = None,
+                         confirm: bool = False) -> dict:
+    """Continue the same session only after the user provides feedback; confirm manual edits explicitly."""
+    if (not isinstance(note, str) or not note.strip() or
+            (strength is not None and not number_in(strength, .2, 1)) or
+            (brightness is not None and brightness not in ('keep', 'match'))):
+        return error(BridgeError('INVALID_ARGUMENT'))
+    if operation_lock.locked() or pending_render is not None:
+        return error(BridgeError('BUSY'))
+    async with operation_lock:
+        try:
+            info = await bridge.call('ping')
+            photo = await selected()
+            check_style_pin(info, photo)
+            found = session.latest_style_open(info['catalog_path'], photo['photo_id'])
+            if not found:
+                raise BridgeError('NO_STYLE_SESSION')
+            path, data = found
+            current = await bridge.call('get_settings', photo_id=photo['photo_id'])
+            changes = session.differences(current, data['last_written_settings'], bridge.keys)
+            if changes and not confirm:
+                raise BridgeError('NEEDS_CONFIRM', fields=changes)
+            if changes:
+                adopt_drift(path, data, current)
+            state = data['style']
+            if strength is not None:
+                with np.load(path.with_suffix('.style.npz'), allow_pickle=False) as archive:
+                    arrays = {k: archive[k] for k in archive.files}
+                ca = {k[4:]: v for k, v in arrays.items() if k.startswith('cur_')} or None
+                ra = {k[4:]: v for k, v in arrays.items() if k.startswith('ref_')} or None
+                arrays['target'], _ = target.build_target(arrays['start'], srgb_to_lab(arrays['reference']),
+                                                          ca, ra, strength=strength)
+                style_archive(path, arrays)
+            if brightness is not None:
+                state['brightness'] = brightness
+            state.update(stage=state['stage'] + 1, round=0, stage_started_at=time.time(),
+                         last_compare_at=time.time(), note=note, compare_settings=current,
+                         new_masks=[], local_baselines={})
+            save_session(path, data)
+            return {'stage': state['stage'], 'round': 0}
+        except (BridgeError, ValueError, OSError, KeyError) as exc:
+            return error(exc)
+
+
+@server.tool()
+async def style_restore_round(round: int) -> dict:
+    """Restore an observed round in the current stage, including its masks."""
+    if not isinstance(round, int) or isinstance(round, bool) or round < 0:
+        return error(BridgeError('INVALID_ARGUMENT'))
+    if operation_lock.locked() or pending_render is not None:
+        return error(BridgeError('BUSY'))
+    async with operation_lock:
+        try:
+            info = await bridge.call('ping')
+            photo = await selected()
+            check_style_pin(info, photo)
+            found = session.latest_style_open(info['catalog_path'], photo['photo_id'])
+            if not found:
+                raise BridgeError('NO_STYLE_SESSION')
+            path, data = found
+            rows = [r for r in data['style']['rounds']
+                    if r['stage'] == data['style']['stage'] and r['round'] == round]
+            if not rows:
+                raise BridgeError('INVALID_ARGUMENT')
+            before = await bridge.call('get_settings', photo_id=photo['photo_id'])
+            if session.differences(before, data['last_written_settings'], bridge.keys):
+                adopt_drift(path, data, before)  # so revert_last still undoes the user's own edits
+            settings = rows[-1]['settings']
+            masks = settings.get('MaskGroupBasedCorrections') or []
+            known = set(data['tool_masks']) | set(data['style'].get('all_tool_masks', []))
+            if sum(m.get('CorrectionID') in known for m in masks) > 4:
+                raise BridgeError('MASK_LIMIT')
+            table = bridge.keys['keys']
+            values = {k: settings.get(k, data['start_settings'].get(k, table[k]['default']))
+                      for k in data['written_keys']}
+            if values:
+                await journaled_set(path, data, photo['photo_id'], values)
+            before = await bridge.call('get_settings', photo_id=photo['photo_id'])
+            if (before.get('MaskGroupBasedCorrections') or []) != masks:
+                data['masks_touched'] = True
+                save_session(path, data)
+                await bridge.call('masks_write', photo_id=photo['photo_id'], replace=masks)
+                current = await stable_settings(photo['photo_id'], before)
+            else:
+                current = before
+            state = data['style']
+            state['all_tool_masks'] = sorted(set(state.get('all_tool_masks', [])) | set(data['tool_masks']))
+            data['tool_masks'] = [m['CorrectionID'] for m in masks if m.get('CorrectionID') in known]
+            data['last_written_settings'] = current
+            # Step limits count from the restored state, not the one just left.
+            state['compare_settings'] = current
+            state['new_masks'], state['local_baselines'] = [], {}
+            save_session(path, data)
+            return {'round': round, 'settings': current}
+        except (BridgeError, ValueError, OSError, KeyError) as exc:
+            return error(exc)
 
 
 @server.tool()
@@ -1302,12 +1576,18 @@ async def revert_last(confirm: bool = False) -> dict:
             masks_restored, mask_differences = '100%', []
             expected = data['start_settings'].get('MaskGroupBasedCorrections') or []
             if data.get('masks_touched'):
+                before = current if (current.get('MaskGroupBasedCorrections') or []) != expected else None
                 try:
                     await bridge.call('masks_write', photo_id=photo['photo_id'], replace=expected)
                 except BridgeError as exc:
                     if exc.code != 'GRADIENT_WRITE_FAILED':
                         raise
-                current = await stable_settings(photo['photo_id'])
+                try:
+                    current = await stable_settings(photo['photo_id'], before)
+                except BridgeError as exc:
+                    if exc.code != 'READBACK_TIMEOUT':
+                        raise
+                    current = await stable_settings(photo['photo_id'])
                 data['last_written_settings'] = current
                 save_session(path, data)
                 if (current.get('MaskGroupBasedCorrections') or []) != expected:

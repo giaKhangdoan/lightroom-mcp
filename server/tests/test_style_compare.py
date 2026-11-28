@@ -627,14 +627,14 @@ def test_second_revert_does_not_reapply_style_edits(backend, monkeypatch, tmp_pa
         Image.new('RGB', (256, 256), 'orange').save(reference)
         original = backend.photos['photo-1'].copy()
         assert isinstance(await app.style_compare(str(reference)), list)
-        assert not (await app.lr_set_settings({'Vibrance': 15})).get('error')
+        assert not (await app.lr_set_settings({'Vibrance': 10})).get('error')
         info = await app.bridge.call('ping')
         photo = await app.selected()
         path, data = session.latest_style_open(info['catalog_path'], photo['photo_id'])
         later_path, later = await app.open_session(info['catalog_path'], photo, backend.photos['photo-1'].copy())
         later['written_keys'] = ['Vibrance']
         app.save_session(later_path, later)
-        assert not (await app.lr_set_settings({'Vibrance': 25})).get('error')
+        assert not (await app.lr_set_settings({'Vibrance': 5})).get('error')
         first = await app.revert_last(confirm=True)
         assert first['restored'] == '100%', first
         assert backend.photos['photo-1'].get('Vibrance', 0) == original.get('Vibrance', 0)

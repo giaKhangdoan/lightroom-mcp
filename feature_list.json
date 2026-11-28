@@ -192,8 +192,8 @@
   {
     "id": "phase-20-loop-guards",
     "title": "Luật vòng lặp: trần vòng, giới hạn bước, giảm nửa, chững, vòng tốt nhất, góp ý",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-28 LrC 13.0.1, d14_1.jpg + 14.jpg: test_style_loop.py -m lr pass (81 s): style_restore_round(1) re-added a hand-deleted AI mask; hand Vibrance edit + style_feedback(confirm) → stage 2; revert_last 100% sliders + masks. SOFT_ROUNDS=6 (~90 s/round). Fake: test_style_loop.py 5 pass.",
     "user_visible_behavior": "Ngăn Codex lặp mãi, dao động hay làm quá tay (bài học PhotoArtAgent/RetouchLLM), bằng luật **do server đo và áp**, còn quyết định chỉnh gì vẫn là của Codex: trần vòng, giới hạn bước theo slider mỗi vòng, giảm nửa bước khi đổi chiều, khoá độ sáng, trần 25 slider/4 mask, gợi ý dừng khi chững, giữ và k",
     "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-20-loop-guards.md",
     "notes": "Covers stories: US1, US2 (góp ý), US3 (vòng vi phạm da không được chọn là tốt nhất), US5 (revert sau hai giai đoạn).",
