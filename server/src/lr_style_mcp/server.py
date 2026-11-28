@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import math
+import os
 import uuid
 import zipfile
 import threading
@@ -20,9 +22,10 @@ from PIL import Image as PILImage, ImageOps
 
 from .bridge import Bridge, BridgeError
 from .fingerprint import analyze, hints
-from .imaging import compose_side_by_side, load_image, read_crs_xmp
+from .imaging import (ReferenceImageError, compose_side_by_side, compose_panels, load_image, read_crs_xmp,
+                      srgb_to_lab, lab_to_srgb)
 from .match import match, load_gains, match_params
-from . import session, refs
+from . import session, refs, style, target
 
 TEMP = Path(tempfile.gettempdir()) / 'lr-style-mcp'
 TEMP.mkdir(parents=True, exist_ok=True)
@@ -114,11 +117,18 @@ async def user_regions(photo, session_path, data, regions):
     """Caller holds operation_lock and supplies the round 0 style session."""
     mask_budget(data, len(regions))
     data['masks_touched'] = True
+    if data.get('style', {}).get('in_progress'):
+        data['style']['region_uncertain'] = True
     save_session(session_path, data)
     try:
         rendered = await render_regions(photo['photo_id'], photo['photo_id'], regions, keep_masks=True)
     except BridgeError as exc:
-        data.setdefault('tool_masks', []).extend(exc.details.get('remaining_mask_ids') or [])
+        remaining = exc.details.get('remaining_mask_ids') or []
+        data.setdefault('tool_masks', []).extend(remaining)
+        if data.get('style', {}).get('in_progress'):
+            data['style']['region_mask_ids'].update({f'unknown-{ident}': ident for ident in remaining})
+            if exc.code not in ('LR_BLOCKED', 'LR_NOT_CONNECTED'):
+                data['style'].pop('region_uncertain', None)
         save_session(session_path, data)
         try:
             data['last_written_settings'] = await stable_settings(photo['photo_id'])
@@ -128,6 +138,10 @@ async def user_regions(photo, session_path, data, regions):
         raise
     ids = rendered['mask_ids']
     data.setdefault('tool_masks', []).extend(ids.values())
+    data['pending_region_mask_ids'] = ids
+    if data.get('style', {}).get('in_progress'):
+        data['style']['region_mask_ids'].update(ids)
+        data['style'].pop('region_uncertain', None)
     save_session(session_path, data)
     try:
         data['last_written_settings'] = await stable_settings(photo['photo_id'])
@@ -141,6 +155,7 @@ async def user_regions(photo, session_path, data, regions):
     region_path = Path(session_path).with_suffix('.regions.npz')
     refs.save_regions(region_path, result)
     data['regions_path'] = str(region_path)
+    data.pop('pending_region_mask_ids', None)
     save_session(session_path, data)
     return result
 
@@ -225,9 +240,43 @@ async def lr_get_settings() -> dict:
 
 def save_session(path, data):
     try:
+        if data.get('style') is not None and data.get('status') == 'open':
+            data['style']['last_activity_at'] = time.time()
         session.save(path, data)
     except (OSError, ValueError) as exc:
         raise BridgeError('RECOVERY_WRITE_FAILED', str(exc)) from exc
+
+
+def usable_regions(maps, shape):
+    """Region maps that fit this image (off-by-one sizes are resized), else None = whole frame."""
+    try:
+        style.region_weights(maps, shape)
+        return maps
+    except ValueError:
+        return None
+
+
+def check_style_pin(info, photo):
+    now = time.time()
+    live = [item for item in session.open_styles(info['catalog_path']) if session.live_style(item[1], now)]
+    if live:
+        data = max(live, key=lambda item: item[1]['style'].get('last_compare_at', 0))[1]
+        if data['style'].get('style_photo_id', data['photo_id']) != photo['photo_id']:
+            raise BridgeError('TARGET_CHANGED', hint=(
+                f"Đang có phiên chép phong cách trên ảnh {data['file_name']}; chọn lại ảnh đó, "
+                "hoặc hoàn tác / bắt đầu lại khi người dùng yêu cầu"))
+    own = session.latest_style_open(info['catalog_path'], photo['photo_id'])
+    if own and own[1]['style'].get('region_uncertain'):
+        raise BridgeError('LR_BLOCKED', hint='Chờ Lightroom hoàn tất rồi hoàn tác phiên trước khi tiếp tục.')
+
+
+def adopt_drift(path, data, current):
+    changes = session.differences(current, data['last_written_settings'], bridge.keys)
+    data['written_keys'] = sorted(set(data['written_keys']) | (set(changes) & set(bridge.keys['keys'])))
+    if 'MaskGroupBasedCorrections' in changes:
+        data['masks_touched'] = True
+    data['last_written_settings'] = current
+    save_session(path, data)
 
 
 async def open_session(catalog, photo, settings, timeout=None):
@@ -273,15 +322,20 @@ async def lr_set_settings(settings: dict) -> dict:
         try:
             info = await bridge.call('ping')
             photo = await selected()
+            check_style_pin(info, photo)
             if photo.get('process_version') not in bridge.keys['process_versions_accepted']:
                 raise BridgeError('OLD_PROCESS_VERSION', hint='Nâng cấp Process Version trong Lightroom.')
             unknown = set(settings) - set(bridge.keys['keys'])
             if unknown:
                 raise BridgeError('UNKNOWN_KEY', ', '.join(sorted(unknown)))
             current = await bridge.call('get_settings', photo_id=photo['photo_id'])
-            found = session.latest(info['catalog_path'], photo['photo_id'])
-            if not found or session.differences(current, found[1]['last_written_settings'], bridge.keys):
-                found = await open_session(info['catalog_path'], photo, current)
+            found = session.latest_style_open(info['catalog_path'], photo['photo_id'])
+            if found:
+                adopt_drift(*found, current)
+            else:
+                found = session.latest(info['catalog_path'], photo['photo_id'])
+                if not found or session.differences(current, found[1]['last_written_settings'], bridge.keys):
+                    found = await open_session(info['catalog_path'], photo, current)
             path, data = found
             # Return partial failures to preserve the existing public contract.
             data['written_keys'] = sorted(set(data['written_keys']) | set(settings))
@@ -381,6 +435,7 @@ async def match_style(reference_path: str, brightness: str = 'keep', time_budget
                 raise BridgeError('INVALID_ARGUMENT', str(exc)) from exc
             info = await bridge.call('ping', timeout=time_budget_s)
             photo = await selected(timeout=max(0, started + time_budget_s - time.monotonic()))
+            check_style_pin(info, photo)
             if photo.get('process_version') not in bridge.keys['process_versions_accepted']:
                 raise BridgeError('OLD_PROCESS_VERSION')
             if photo.get('source_missing') and photo.get('has_smart_preview') is False:
@@ -545,18 +600,17 @@ def check_mask_budget(found):
 
 
 async def mask_session(photo, catalog, found=None):
-    if found is None:
+    style_found = session.latest_style_open(catalog, photo['photo_id'])
+    if style_found:
+        found = style_found
+    elif found is None:
         found = session.latest(catalog, photo['photo_id'])
     current = await bridge.call('get_settings', photo_id=photo['photo_id'])
     changes = session.differences(current, found[1]['last_written_settings'], bridge.keys) if found else []
     opened = False
-    if found and is_open_style(found[1]) and changes:
-        path, data = found
-        data['written_keys'] = sorted(set(data['written_keys']) | (set(changes) & set(bridge.keys['keys'])))
-        if 'MaskGroupBasedCorrections' in changes:
-            data['masks_touched'] = True
-        data['last_written_settings'] = current
-        save_session(path, data)
+    if style_found:
+        if changes:
+            adopt_drift(*found, current)
     elif not found or changes:
         found = await open_session(catalog, photo, current)
         opened = True
@@ -602,7 +656,9 @@ async def mask_operation(command, args, write=True, owned=False):
             photo = await selected()
             if not write:
                 return await bridge.call(command, photo_id=photo['photo_id'], **args)
-            found = session.latest(info['catalog_path'], photo['photo_id'])
+            check_style_pin(info, photo)
+            found = (session.latest_style_open(info['catalog_path'], photo['photo_id']) or
+                     session.latest(info['catalog_path'], photo['photo_id']))
             if owned and (not found or args['mask_id'] not in found[1].get('tool_masks', [])):
                 raise BridgeError('NOT_OWNED')
             if command == 'mask_create':
@@ -703,7 +759,9 @@ async def add_light(kind: str, x: float, y: float, size: float = .2, angle: floa
             if not info.get('catalog_allowed'):
                 raise BridgeError('CATALOG_NOT_ALLOWED')
             photo = await selected()
-            found = session.latest(info['catalog_path'], photo['photo_id'])
+            check_style_pin(info, photo)
+            found = (session.latest_style_open(info['catalog_path'], photo['photo_id']) or
+                     session.latest(info['catalog_path'], photo['photo_id']))
             check_mask_budget(found)
             path, data = await mask_session(photo, info['catalog_path'], found)
             settings = data['last_written_settings']
@@ -755,6 +813,348 @@ async def add_light(kind: str, x: float, y: float, size: float = .2, angle: floa
             return error(exc)
 
 
+def style_archive(path, arrays):
+    name = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, suffix='.tmp', delete=False) as stream:
+            name = stream.name
+            np.savez_compressed(stream, **arrays)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, path.with_suffix('.style.npz'))
+    finally:
+        if name:
+            Path(name).unlink(missing_ok=True)
+
+
+def style_differences(current, goal):
+    cells, weighted, total = {}, 0.0, 0.0
+    for name, region in current['zones'].items():
+        if name not in goal['zones']:
+            continue
+        cells[name] = {}
+        for zone, cell in region['zones'].items():
+            other = goal['zones'][name]['zones'][zone]
+            if not cell['valid'] or not other['valid']:
+                continue
+            delta = np.array(cell['mean_ab']) - other['mean_ab']
+            ratio = cell['chroma_median'] / max(other['chroma_median'], 1e-6)
+            cells[name][zone] = {'dab': np.round(delta, 1).tolist(), 'chroma_ratio': round(ratio, 2)}
+            weighted += float(np.linalg.norm(delta)) * cell['area_pct']
+            total += cell['area_pct']
+    return cells, weighted / total if total else 0.0
+
+
+def skin_ok(hue, start):
+    if hue is None:
+        return None
+    if 45 <= hue <= 55:
+        return True
+    if start is None:
+        return None
+    distance = lambda h: max(45 - h, 0, h - 55)
+    return distance(hue) <= distance(start) + 4
+
+
+def short_palette(rows):
+    return [[round(row['lch'][2], 1), round(row['lch'][1], 1), round(row['area_pct'], 1)] for row in rows]
+
+
+async def delete_region_masks(photo, path, data, deleted):
+    ids = dict(data['style'].get('region_mask_ids', {}))
+    for kind, ident in ids.items():
+        if ident not in data.get('tool_masks', []):
+            continue
+        before = await bridge.call('get_settings', photo_id=photo['photo_id'])
+        entry = next((m for m in before.get('MaskGroupBasedCorrections', [])
+                      if m.get('CorrectionID') == ident), None)
+        pending = data.setdefault('pending_region_deletions', {})
+        if entry is None:
+            # Deleted earlier by us (reply lost) or by hand in Lightroom: nothing left to remove.
+            record = pending.pop(ident, None) or {'mask_id': ident, 'kind': kind, 'params': {}}
+            deleted.append(record)
+            data.setdefault('restart_pending', []).append(record)
+            data['tool_masks'].remove(ident)
+            data['style']['region_mask_ids'].pop(kind, None)
+            data['last_written_settings'] = before
+            save_session(path, data)
+            continue
+        params = {}
+        for name, (sdk, _, _) in LOCAL_PARAMS.items():
+            value = entry.get('params', {}).get(sdk)
+            if value is None:
+                key = {'Exposure': 'LocalExposure2012', 'Contrast': 'LocalContrast2012',
+                       'Highlights': 'LocalHighlights2012', 'Shadows': 'LocalShadows2012',
+                       'Whites': 'LocalWhites2012', 'Blacks': 'LocalBlacks2012',
+                       'Clarity': 'LocalClarity2012', 'Temp': 'LocalTemperature',
+                       'Amount': 'CorrectionAmount'}.get(name, 'Local' + name)
+                value = entry.get(key, 0)
+                if value:
+                    value *= 4 if name == 'Exposure' else 180 if name == 'Hue' else 100
+            if value and not (name == 'Amount' and value == 100):
+                params[name] = value
+        record = {'mask_id': ident, 'kind': kind, 'params': params}
+        pending[ident] = record
+        save_session(path, data)
+        await bridge.call('mask_delete', photo_id=photo['photo_id'], mask_id=ident)
+        deleted.append(record)
+        data.setdefault('restart_pending', []).append(record)
+        data['tool_masks'].remove(ident)
+        data['style']['region_mask_ids'].pop(kind, None)
+        pending.pop(ident, None)
+        save_session(path, data)
+        data['last_written_settings'] = await stable_settings(photo['photo_id'], before)
+        save_session(path, data)
+    return deleted
+
+
+@server.tool()
+async def style_compare(reference_path: str, regions: list[str] = ['subject'], detail: bool = False,
+                        restart: bool = False, brightness: str = 'keep'):
+    """Compare colour and a frozen target. Use restart only when the user asks to start over."""
+    if (not isinstance(regions, list) or not regions
+            or any(kind not in ('subject', 'sky') for kind in regions) or len(set(regions)) != len(regions)
+            or brightness not in ('keep', 'match')):
+        return error(BridgeError('INVALID_ARGUMENT'))
+    if operation_lock.locked() or pending_render is not None:
+        return error(BridgeError('BUSY'))
+    started, render_path, deleted = time.monotonic(), None, []
+    async with operation_lock:
+        try:
+            info = await bridge.call('ping')
+            photo = await selected()
+            if not restart:
+                check_style_pin(info, photo)
+            if not info.get('catalog_allowed'):
+                raise BridgeError('CATALOG_NOT_ALLOWED')
+            if not Path(reference_path).exists():
+                raise ReferenceImageError('REF_NOT_FOUND', reference_path)
+            if Path(reference_path).is_dir():
+                raise ReferenceImageError('REF_IS_DIRECTORY', reference_path)
+            with open(reference_path, 'rb') as source:
+                sha = hashlib.file_digest(source, 'sha1').hexdigest()
+            found = session.latest_style_open(info['catalog_path'], photo['photo_id'])
+            if found and found[1]['style'].get('region_uncertain'):
+                raise BridgeError('LR_BLOCKED', hint='Chờ Lightroom hoàn tất rồi hoàn tác phiên trước khi tiếp tục.')
+            if found and not restart and found[1]['style']['ref_sha1'] != sha:
+                raise BridgeError('INVALID_ARGUMENT', hint='Đang có phiên với ảnh mẫu khác; chỉ restart=true '
+                                  'khi người dùng yêu cầu')
+            current = await bridge.call('get_settings', photo_id=photo['photo_id'])
+            recovering = bool(found and found[1]['style'].get('in_progress'))
+            first = not found or restart or recovering
+            if found:
+                path, data = found
+                if session.differences(current, data['last_written_settings'], bridge.keys):
+                    adopt_drift(path, data, current)
+            else:
+                path, data = await open_session(info['catalog_path'], photo, current)
+                # A new photo's round 0 ends every other open style session so the pin can't revive them.
+                for other_path, other in session.open_styles(info['catalog_path']):
+                    if other['photo_id'] != photo['photo_id']:
+                        try:
+                            other_settings = await bridge.call('get_settings', photo_id=other['photo_id'])
+                        except BridgeError as exc:
+                            if exc.code != 'PHOTO_NOT_FOUND':
+                                raise
+                        else:
+                            adopt_drift(other_path, other, other_settings)
+                        other['status'] = 'done'
+                        save_session(other_path, other)
+            if first and not data.get('snapshot_id'):
+                raise BridgeError('SNAPSHOT_FAILED', 'A snapshot is required before creating region masks')
+            if first:
+                sha, ref_id = await ensure_reference(reference_path)
+                ref_path = refs.refs_dir() / (sha + '.jpg')
+                reference = load_image(ref_path)
+                try:
+                    ref_regions = await refs.reference_regions(sha, ref_id, photo['photo_id'], regions,
+                                                               render_regions)
+                except BridgeError as exc:
+                    if exc.code not in ('NO_DETECTION', 'UNSUPPORTED', 'EXPORT_FAILED'):
+                        raise
+                    ref_regions = {'regions': None, 'confidence': {k: 'none' for k in regions},
+                                   'reason': exc.code}
+                except (OSError, ValueError) as exc:
+                    ref_regions = {'regions': None, 'confidence': {k: 'none' for k in regions},
+                                   'reason': str(exc)}
+                if restart or recovering:
+                    previous = session.latest_style_open(info['catalog_path'])
+                    if previous and previous[0] != path:
+                        try:
+                            previous_settings = await bridge.call('get_settings', photo_id=previous[1]['photo_id'])
+                        except BridgeError as exc:
+                            if exc.code != 'PHOTO_NOT_FOUND':
+                                raise
+                        else:
+                            adopt_drift(*previous, previous_settings)
+                        previous[1]['status'] = 'done'
+                        save_session(*previous)
+                    if found:
+                        deleted.extend(data.get('restart_pending', []))
+                        data.setdefault('restart_pending', [])
+                        save_session(path, data)
+                        await delete_region_masks(photo, path, data, deleted)
+                        path.with_suffix('.style.npz').unlink(missing_ok=True)
+                        path.with_suffix('.regions.npz').unlink(missing_ok=True)
+                        data.pop('regions_path', None)
+                        data.pop('style', None)
+                        save_session(path, data)
+                now = time.time()
+                data['style'] = {'style_photo_id': photo['photo_id'], 'ref_sha1': sha,
+                                 'ref_path': str(ref_path), 'regions': regions, 'brightness': brightness,
+                                 'round': 0, 'stage': 1, 'started_at': now, 'last_compare_at': now,
+                                 'rounds': [], 'region_mask_ids': {}, 'in_progress': True}
+                save_session(path, data)
+                try:
+                    task = asyncio.create_task(user_regions(photo, path, data, regions))
+                    try:
+                        cur_regions = await asyncio.shield(task)
+                    except asyncio.CancelledError:
+                        with anyio.CancelScope(shield=True):
+                            try:
+                                await task
+                            except (Exception, asyncio.CancelledError):
+                                pass
+                        raise
+                except BridgeError as exc:
+                    if (exc.code not in ('NO_DETECTION', 'UNSUPPORTED', 'EXPORT_FAILED')
+                            or exc.details.get('remaining_mask_ids')):
+                        raise
+                    cur_regions = {'regions': None, 'confidence': {k: 'none' for k in regions},
+                                   'reason': exc.code}
+                except (OSError, ValueError) as exc:
+                    cur_regions = {'regions': None, 'confidence': {k: 'none' for k in regions},
+                                   'reason': str(exc), 'region_mask_ids': data.pop('pending_region_mask_ids', {})}
+                for region_result in (ref_regions, cur_regions):
+                    if any(value == 'none' for value in region_result.get('confidence', {}).values()):
+                        region_result.setdefault('reason', 'NO_DETECTION')
+                render_path = await preview(photo)
+                current_image = load_image(render_path)
+                cur_lab, ref_lab = srgb_to_lab(current_image.rgb), srgb_to_lab(reference.rgb)
+                for regions_result, shape in ((cur_regions, cur_lab.shape[:2]), (ref_regions, ref_lab.shape[:2])):
+                    if regions_result['regions'] and usable_regions(regions_result['regions'], shape) is None:
+                        regions_result['regions'] = None
+                        regions_result['confidence'] = {k: 'none' for k in regions}
+                        regions_result['reason'] = 'REGION_SHAPE'
+                goal, target_info = target.build_target(cur_lab, ref_lab, cur_regions['regions'],
+                                                        ref_regions['regions'])
+                arrays = {'reference': reference.rgb, 'start': cur_lab, 'target': goal}
+                for prefix, mapping in (('ref_', ref_regions['regions']), ('cur_', cur_regions['regions'])):
+                    arrays.update({prefix + k: v for k, v in (mapping or {}).items()})
+                style_archive(path, arrays)
+                now = time.time()
+                data['style'] = {'style_photo_id': photo['photo_id'], 'ref_sha1': sha,
+                                 'ref_path': str(ref_path), 'regions': regions, 'brightness': brightness,
+                                 'round': 0, 'stage': 1, 'started_at': now, 'last_compare_at': now,
+                                 'rounds': [], 'region_mask_ids': cur_regions.get('region_mask_ids', {}),
+                                 'confidence': {name: {k: round(v, 2) if isinstance(v, float) else v
+                                                       for k, v in (result.get('confidence') or {}).items()}
+                                                for name, result in (('reference', ref_regions),
+                                                                     ('current', cur_regions))},
+                                 'region_reasons': {'reference': ref_regions.get('reason'),
+                                                    'current': cur_regions.get('reason')},
+                                 'target_info': {'fallback': target_info['fallback'],
+                                                 'clipped_pct': round(target_info['clipped_pct'], 1)}}
+            else:
+                render_path = await preview(photo)
+                current_image = load_image(render_path)
+                cur_lab = srgb_to_lab(current_image.rgb)
+                data['style']['round'] += 1
+                data['style']['last_compare_at'] = time.time()
+            with np.load(path.with_suffix('.style.npz'), allow_pickle=False) as archive:
+                reference_rgb, start_lab, goal = archive['reference'], archive['start'], archive['target']
+                ref_alpha = {k[4:]: archive[k] for k in archive.files if k.startswith('ref_')} or None
+            current_alpha = usable_regions(current_regions(data)['regions'], cur_lab.shape[:2])
+            ref_alpha = usable_regions(ref_alpha, reference_rgb.shape[:2])
+            if cur_lab.shape != goal.shape:
+                raise BridgeError('INVALID_ARGUMENT', 'Image dimensions changed; restart the style session')
+            ref_measure = style.measure(reference_rgb, ref_alpha)
+            cur_measure = style.measure(current_image, current_alpha)
+            goal_rgb = lab_to_srgb(goal)
+            goal_measure = style.measure(goal_rgb, current_alpha)
+            cells, zone_distance = style_differences(cur_measure, goal_measure)
+            de = target.chroma_delta_e(cur_lab, goal, current_alpha)
+            previous_rounds = data['style']['rounds']
+            hue = cur_measure['skin']['hue']
+            if first:
+                data['style']['skin_start'] = hue
+            start_hue = data['style'].get('skin_start')
+            ok = skin_ok(hue, start_hue)
+            median_shift = float(np.median(cur_lab[..., 0]) - np.median(start_lab[..., 0]))
+            current = await bridge.call('get_settings', photo_id=photo['photo_id'])
+            if session.differences(current, data['last_written_settings'], bridge.keys):
+                adopt_drift(path, data, current)
+            keys = set(data['written_keys']) | {'MaskGroupBasedCorrections'}
+            history = {'round': data['style']['round'], 'stage': data['style']['stage'], 't': time.time(),
+                       'chroma_de': de, 'zone_distance': zone_distance, 'skin_hue': hue, 'skin_ok': ok,
+                       'median_l_shift': median_shift, 'settings': {k: current.get(k) for k in keys}}
+            weights = style.region_weights(current_alpha, cur_lab.shape[:2])
+            outside = style.out_of_gamut(cur_lab, current_image.rgb, weights, ref_measure['gamut'])
+            compact_outside = [{k: ([round(n, 1) for n in v] if isinstance(v, list) else
+                                    round(v, 1) if isinstance(v, float) else v)
+                                for k, v in row.items()} for row in outside]
+            if not first:
+                compact_outside = [{k: v for k, v in row.items()
+                                    if k in ('band', 'region', 'area_pct', 'mean_excess_C')}
+                                   for row in compact_outside]
+            result = {'round': history['round'], 'elapsed_s': round(time.monotonic() - started, 1),
+                      'zones': cells, 'chroma_de': {k: round(v, 1) for k, v in de.items()},
+                      'chroma_de_change': {k: round(v - previous_rounds[-1]['chroma_de'].get(k, v), 1)
+                                           for k, v in de.items()} if previous_rounds else {},
+                      'skin': {'hue': round(hue, 1) if hue is not None else None,
+                               'start': round(start_hue, 1) if start_hue is not None else None, 'ok': ok},
+                      'out_of_gamut': compact_outside[:6 if first else 3],
+                      'median_l_shift': round(median_shift, 1), 'masks': f"{len(data['tool_masks'])}/4",
+                      'sliders': f"{len(data['written_keys'])}/25", 'stop_suggested': None,
+                      'best_round': None, 'caps_hint': None}
+            if first:
+                result.update(palette={'reference': short_palette(ref_measure['palette']),
+                                       'current': short_palette(cur_measure['palette']),
+                                       'target': short_palette(goal_measure['palette'])},
+                              confidence=data['style']['confidence'],
+                              region_reasons=data['style']['region_reasons'],
+                              target_info=data['style']['target_info'], deleted_region_masks=deleted)
+            if detail:
+                result['zone_stats'] = {'reference': ref_measure['zones'], 'current': cur_measure['zones'],
+                                        'target': goal_measure['zones']}
+                result['palette_detail'] = {'reference': ref_measure['palette'],
+                                            'current': cur_measure['palette'], 'target': goal_measure['palette']}
+                result['gamut'] = ref_measure['gamut']
+            chroma = np.hypot(cur_lab[..., 1], cur_lab[..., 2])
+            hue_sectors = ((np.degrees(np.arctan2(cur_lab[..., 2], cur_lab[..., 1])) % 360) / 15).astype(int)
+            outlier_pixels = chroma > np.asarray(ref_measure['gamut'])[hue_sectors % 24] + 4
+            rgb_hue = style._hue_degrees(current_image.rgb.reshape(-1, 3)).reshape(chroma.shape)
+            bands = np.stack([style._band_weights(rgb_hue, i) for i in range(len(style.HSL_BANDS))], axis=-1)
+            bands = bands.argmax(axis=-1)
+            points = []
+            for row in outside:
+                band = next(i for i, item in enumerate(style.HSL_BANDS) if item[0] == row['band'])
+                yy, xx = np.nonzero(outlier_pixels & (weights[row['region']] > 0) & (bands == band))
+                if len(xx):
+                    x, y = row['centroid_xy']
+                    index = np.argmin((xx - x) ** 2 + (yy - y) ** 2)
+                    points.append(cur_lab[yy[index], xx[index], 1:3].tolist())
+            composite = compose_panels([reference_rgb, current_image.rgb, goal_rgb],
+                                       [ref_measure['palette'], cur_measure['palette'], goal_measure['palette']],
+                                       {'gamut': ref_measure['gamut'], 'points': points})
+            result['elapsed_s'] = round(time.monotonic() - started, 1)
+            data['style']['last_compare_at'] = time.time()
+            data['style']['rounds'].append(history)
+            if first and data.get('restart_pending'):
+                data.setdefault('deleted_region_masks_log', []).extend(data.pop('restart_pending'))
+            save_session(path, data)
+            return [Image(data=composite, format='jpeg').to_image_content(),
+                    TextContent(type='text', text=json.dumps(result, ensure_ascii=False, separators=(',', ':')))]
+        except (BridgeError, ValueError, OSError, KeyError) as exc:
+            result = error(exc)
+            if deleted:
+                result['error']['deleted_region_masks'] = deleted
+            return result
+        finally:
+            if render_path:
+                render_path.unlink(missing_ok=True)
+
+
 @server.tool()
 async def revert_last(confirm: bool = False) -> dict:
     """Restore global settings and the tool's masks; confirm=true only after the user explicitly agrees."""
@@ -765,6 +1165,12 @@ async def revert_last(confirm: bool = False) -> dict:
             info = await bridge.call('ping')
             photo = await selected()
             found = session.latest(info['catalog_path'], photo['photo_id'])
+            style_found = session.latest_style_revert(info['catalog_path'], photo['photo_id'])
+            empty_session = (found and not found[1].get('style') and not found[1].get('written_keys')
+                             and not found[1].get('masks_touched'))
+            if style_found and (not found or empty_session or style_found[1]['style'].get('last_activity_at',
+                                   style_found[1]['style'].get('last_compare_at', 0)) > found[1]['started_at']):
+                found = style_found
             if not found:
                 raise BridgeError('NO_SESSION')
             path, data = found
@@ -827,10 +1233,18 @@ async def revert_last(confirm: bool = False) -> dict:
                             mask_differences = ['MaskGroupBasedCorrections']
             actual = {key: current.get(key, table[key]['default']) for key in values}
             diff = session.differences(actual, values, table)
-            if not diff:
+            if not diff and masks_restored == '100%':
                 data['status'] = 'reverted'
                 save_session(path, data)
+                if data.get('style') is not None:
+                    # Later sessions on this photo started from style edits; the style revert already
+                    # restored the original, so a second revert_last must not re-apply those edits.
+                    for other_path, other in session.sessions_after(info['catalog_path'], photo['photo_id'],
+                                                                   data['started_at']):
+                        other['status'] = 'reverted'
+                        session.save(other_path, other)
             return {'restored': '100%' if not diff else None, 'differences': diff,
                     'masks_restored': masks_restored, 'mask_differences': mask_differences}
         except (BridgeError, OSError, ValueError) as exc:
             return error(exc)
+

@@ -42,3 +42,9 @@ Sau `blind`, điền `eval/scores.json`: `pass` là boolean cho từng ảnh mù
 boolean cho từng cặp, `descriptions` là mô tả nguyên văn của AI. Chỉ đánh dấu hoàn tác đúng khi
 đã kiểm tra toàn bộ trường và mask. Ghi kết quả cặp #12, nguyên nhân và đề xuất cho tiêu chí trượt
 sau khi chạy đánh giá. Mẫu 5 cặp chấm điểm nhỏ; một cặp làm thay đổi tỷ lệ 20%.
+
+### ref-style token
+
+- Token usage vòng 0: chờ người dùng đo trong Codex.
+- Token usage vòng 1 (văn bản và ảnh): chờ người dùng đo trong Codex.
+- Thời gian một vòng đầy đủ (từ `style_compare` vòng 1 tới vòng 2, gồm suy nghĩ và chỉnh): chờ đo.

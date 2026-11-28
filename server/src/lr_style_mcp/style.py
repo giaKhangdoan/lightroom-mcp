@@ -3,6 +3,7 @@ from __future__ import annotations
 import warnings
 
 import numpy as np
+from PIL import Image
 from scipy.cluster.vq import kmeans2
 from scipy.ndimage import binary_opening, distance_transform_edt, label, maximum_filter1d
 
@@ -31,10 +32,17 @@ def zone_weights(lightness):
 def region_weights(alpha, shape):
     if not alpha:
         return {'all': np.ones(shape, dtype=np.float32)}
-    subject = np.clip(np.asarray(alpha.get('subject', np.zeros(shape))), 0, 1)
-    sky = np.clip(np.asarray(alpha.get('sky', np.zeros(shape))), 0, 1)
-    if subject.shape != tuple(shape) or sky.shape != tuple(shape):
-        raise ValueError('region masks must match image shape')
+    def fit(mask):
+        mask = np.clip(np.asarray(mask, dtype=np.float32), 0, 1)
+        if mask.shape == tuple(shape):
+            return mask
+        # LR's 512 px export and a downscaled 1024 px render can differ by a pixel (341 vs 342 rows).
+        if mask.ndim != 2 or abs(mask.shape[0] / mask.shape[1] - shape[0] / shape[1]) > 0.02:
+            raise ValueError('region masks must match image shape')
+        resized = Image.fromarray(mask, mode='F').resize((shape[1], shape[0]), Image.BILINEAR)
+        return np.clip(np.asarray(resized, dtype=np.float32), 0, 1)
+    subject = fit(alpha.get('subject', np.zeros(shape)))
+    sky = fit(alpha.get('sky', np.zeros(shape)))
     return {'subject': subject, 'sky': sky * (1 - subject), 'background': (1 - subject) * (1 - sky)}
 
 

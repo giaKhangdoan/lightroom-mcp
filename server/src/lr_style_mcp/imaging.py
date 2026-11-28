@@ -218,3 +218,60 @@ def compose_side_by_side(reference, current):
                 return output.getvalue()
         canvas.thumbnail((max(1, int(canvas.width * .8)), max(1, int(canvas.height * .8))),
                          Image.Resampling.LANCZOS)
+
+def compose_panels(arrays, strips=None, inset=None):
+    """Compose equally high image panels with palette strips as a 4:4:4 JPEG."""
+    from io import BytesIO
+    from PIL import ImageDraw
+
+    pictures = [Image.fromarray(np.uint8(np.rint(np.clip(a, 0, 1) * 255)), 'RGB') for a in arrays]
+    height = min(p.height for p in pictures)
+    width = sum(p.width * height / p.height for p in pictures) + 8 * (len(pictures) - 1)
+    scale = min(1, (1024 - 8 * (len(pictures) - 1)) / max(1, width - 8 * (len(pictures) - 1)),
+                1024 / (height + (24 if strips else 0)))
+    height = max(1, int(height * scale))
+    pictures = [p.resize((max(1, round(p.width * height / p.height)), height), Image.Resampling.LANCZOS)
+                for p in pictures]
+    strip_height = round(24 * scale) if strips else 0
+    canvas = Image.new('RGB', (sum(p.width for p in pictures) + 8 * (len(pictures) - 1),
+                               height + strip_height), (128, 128, 128))
+    draw = ImageDraw.Draw(canvas)
+    x = 0
+    for i, picture in enumerate(pictures):
+        canvas.paste(picture, (x, 0))
+        if strips and strips[i]:
+            left = x
+            total = sum(row['area_pct'] for row in strips[i])
+            for row in strips[i]:
+                right = left + picture.width * row['area_pct'] / total
+                rgb = lab_to_srgb(np.asarray(row['lab']))
+                draw.rectangle((round(left), height, round(right), height + strip_height),
+                               fill=tuple(np.uint8(np.rint(rgb * 255))))
+                left = right
+        x += picture.width + 8
+    if inset:
+        size = min(120, pictures[0].width, height)
+        if size >= 16:
+            ox, oy = 0, 0
+            draw.rectangle((ox, oy, ox + size, oy + size), fill=(245, 245, 245), outline=(80, 80, 80))
+            centre, radius = size / 2, size * .45
+            envelope = inset['gamut']
+            max_c = max(100, max(envelope), *(np.hypot(*point) for point in inset.get('points', [])))
+            points = [(ox + centre + radius * c / max_c * np.cos(np.radians(i * 15)),
+                       oy + centre - radius * c / max_c * np.sin(np.radians(i * 15)))
+                      for i, c in enumerate(envelope)]
+            draw.polygon(points, outline=(50, 50, 50))
+            for row in inset.get('points', []):
+                a, b = row
+                px, py = ox + centre + radius * a / max_c, oy + centre - radius * b / max_c
+                if ox <= px <= ox + size and oy <= py <= oy + size:
+                    draw.ellipse((px-2, py-2, px+2, py+2), fill=(220, 40, 40))
+    canvas.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+    while True:
+        for quality in (80, 70):
+            output = BytesIO()
+            canvas.save(output, format='JPEG', quality=quality, subsampling=0, optimize=True)
+            if output.tell() <= 200_000:
+                return output.getvalue()
+        canvas.thumbnail((max(1, int(canvas.width * .8)), max(1, int(canvas.height * .8))),
+                         Image.Resampling.LANCZOS)

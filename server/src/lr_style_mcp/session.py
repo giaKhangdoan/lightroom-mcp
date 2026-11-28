@@ -81,6 +81,59 @@ def latest_in_catalog(catalog_path):
     return max(candidates, key=lambda item: item['started_at']) if candidates else None
 
 
+def open_styles(catalog_path, photo_id=None):
+    found = []
+    for path in directory().glob('*.json'):
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+            if (data['catalog_path'] == catalog_path and data.get('style') is not None
+                    and data.get('status') == 'open' and (photo_id is None or data['photo_id'] == photo_id)):
+                found.append((path, data))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return found
+
+
+def latest_style_open(catalog_path, photo_id=None):
+    candidates = open_styles(catalog_path, photo_id)
+    return max(candidates, key=lambda item: item[1]['started_at']) if candidates else None
+
+
+def live_style(data, now):
+    return (data.get('style') is not None and data.get('status') == 'open'
+            and now - data['style'].get('last_compare_at', 0) < 30 * 60)
+
+
+def sessions_after(catalog_path, photo_id, started_at):
+    found = []
+    for path in directory().glob('*.json'):
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+            if (data['catalog_path'] == catalog_path and data['photo_id'] == photo_id
+                    and data['started_at'] > started_at and data.get('status') in ('open', 'done')):
+                found.append((path, data))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return found
+
+
+def latest_style_revert(catalog_path, photo_id):
+    candidates = []
+    for path in directory().glob('*.json'):
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+            if (data['catalog_path'] == catalog_path and data['photo_id'] == photo_id
+                    and data.get('style') is not None and data.get('status') in ('open', 'done')):
+                activity = data['style'].get('last_activity_at', data['style'].get('last_compare_at', 0))
+                candidates.append((activity, path, data))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    if not candidates:
+        return None
+    _, path, data = max(candidates, key=lambda item: item[0])
+    return path, data
+
+
 def differences(actual, expected, keys):
     table = keys.get('keys', keys)
     changed = []

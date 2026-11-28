@@ -71,6 +71,12 @@ Codex CLI 0.171.0 đã nhận và xem trực tiếp ảnh trả về trong thử
   Kiểm tra bằng mắt. Nhiều AI mask làm render chậm: 14 mask từng khiến `compare` mất khoảng 34 giây.
 - Mask AI dùng ID; `people` là `UNSUPPORTED`. `add_light` hỗ trợ gradient; toạ độ được chuyển về khung
   cảm biến gốc, phép chuyển với CropAngle khác 0 chưa được kiểm trên LR thật.
+- `style_compare(reference_path, regions=['subject'], detail=false, restart=false, brightness='keep')`
+  trả ảnh mẫu, ảnh hiện tại và ảnh đích cùng số đo. Chỉ yêu cầu `sky` khi cần; nếu Lightroom hiện
+  “No sky detected”, bấm OK. Không thao tác Lightroom trong vòng đầu. Phiên ghim ảnh đang chọn trong
+  30 phút từ lần so sánh cuối; để gỡ ghim, hoàn tác khi người dùng đồng ý, đợi hết hạn, hoặc dùng
+  `restart=true` để bắt đầu lại khi người dùng yêu cầu. `detail=true` trả thêm số liệu đầy đủ;
+  `brightness='match'` chỉ dùng khi người dùng yêu cầu.
 - Mỗi lần đánh giá tạo một bước History: một phiên `match_style` thường để lại khoảng 25 bước và một
   snapshot `StyleMatch …`. Hoàn tác mask có thể cần khôi phục snapshot trong **Develop** (nhấn D);
   kiểm tra `masks_restored` vì kết quả có thể chỉ một phần. Chỉ đồng ý `revert_last(confirm=true)`
@@ -126,7 +132,7 @@ Codex CLI 0.171.0 đã nhận và xem trực tiếp ảnh trả về trong thử
 | `SNAPSHOT_FAILED` | Không tạo hoặc khôi phục được snapshot. | Kiểm tra catalog và Develop rồi thử lại. |
 | `SNAPSHOT_NOT_FOUND` | Không tìm thấy snapshot. | Chọn đúng ảnh và kiểm tra panel Snapshots. |
 | `SOURCE_MISSING` | Thiếu ảnh gốc hoặc preview dùng được. | Kết nối lại ảnh gốc hoặc tạo Smart Preview. |
-| `TARGET_CHANGED` | Ảnh đang chọn đã đổi trong khi ghi. | Chọn lại đúng ảnh và không thao tác LR khi chạy. |
+| `TARGET_CHANGED` | Ảnh đã đổi khi ghi hoặc có phiên phong cách sống trên ảnh khác. | Chọn lại ảnh phiên, hoàn tác hoặc bắt đầu lại khi người dùng yêu cầu. |
 | `UNAUTHORIZED` | Token kết nối không hợp lệ. | Disable/Enable plugin và khởi động lại client. |
 | `UNKNOWN_COMMAND` | Lệnh bridge không được hỗ trợ. | Kiểm tra phiên bản server và plugin. |
 | `UNKNOWN_KEY` | Key setting không được hỗ trợ. | Dùng key được LR trả về, không ghi trực tiếp mask. |
