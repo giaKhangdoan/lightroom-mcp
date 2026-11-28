@@ -47,6 +47,8 @@ Call revert_last only when the user asks to undo. If it returns NEEDS_CONFIRM, s
 Call revert_last(confirm=true) only after the user explicitly agrees."""
 
 REF_STYLE_WORKFLOW = """For any exported reference: do not touch Lightroom during style_compare round 0.
+Look at the composite image style_compare returns on every round before deciding; if you call tools
+from code, display that image (e.g. image(...)) instead of printing only the JSON text.
 Run style_compare, write a style card and plan, optionally style_draft, then adjust globally and compare.
 Adjust background/sky/subject masks, compare, then harmonise the subject; repeat until stop_suggested.
 Report the result, then only on user feedback call style_feedback and continue. Use match_style only when

@@ -60,6 +60,12 @@ by halves. If a user says "no visible change", double the last moves.
 - Masks: `mask_set` params Exposure, Contrast, Highlights, Shadows, Temp, Tint, Saturation, Clarity, Dehaze, Hue,
   Whites, Blacks, Texture, Amount; `add_light` gradients. Max four tool masks.
 
+## See the images
+
+Every `style_compare` returns a composite (reference | current | target). Look at it on every round before
+choosing the next edit and again after it; numbers only describe what you see. If you run tools from code,
+display the image content (image(...)); printing only the JSON text means editing blind.
+
 ## Order
 
 1. Read both images; write a style card at round 0 (3–5 lines: mood, background temperature, warm/cool split
