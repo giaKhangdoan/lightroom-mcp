@@ -162,8 +162,8 @@
   {
     "id": "phase-17-region-maps",
     "title": "Bản đồ vùng phía server: alpha, cache, mask vùng của ảnh người dùng trong phiên",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-11-28 LrC 13.0.1 plugin 0.5.10: test_real_region_maps passed — 14.jpg 12,3 s, cache hit ≤ 1 s, 13.jpg 17,4 s, ảnh người dùng 13,2 s, revert 100% slider + mask. Người dùng chấm alpha: 14.jpg đúng chủ thể nhưng AI của LR bắt cả cột đá bên cạnh; 13.jpg bắt trọn; d14_1 bắt được, lệch nhẹ ở đầu và thân (giới hạn AI mask của LR, chấp nhận cho số đo thống kê theo vùng). Sửa khi smoke: Subject chờ 25 s + 1 lần thử lại.",
     "user_visible_behavior": "Biến các render của `region_render` thành bản đồ vùng mềm (alpha) cho cả hai ảnh, kèm độ tin cậy (FR-02). Ảnh mẫu: cache theo sha1 nên chỉ tốn thời gian một lần. Ảnh người dùng: mask Subject (+ Sky) được tạo **trong phiên** (snapshot, `tool_masks`, `masks_touched`) và giữ làm mask làm việc, tính vào",
     "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-17-region-maps.md",
     "notes": "Covers stories: US4, US5 (mask vùng nằm trong phiên, revert xoá được), US1.",
