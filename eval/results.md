@@ -45,6 +45,11 @@ sau khi chạy đánh giá. Mẫu 5 cặp chấm điểm nhỏ; một cặp làm
 
 ### ref-style token
 
-- Token usage vòng 0: chờ người dùng đo trong Codex.
-- Token usage vòng 1 (văn bản và ảnh): chờ người dùng đo trong Codex.
-- Thời gian một vòng đầy đủ (từ `style_compare` vòng 1 tới vòng 2, gồm suy nghĩ và chỉnh): chờ đo.
+2026-11-28, app Codex (gpt-6-luna), LrC 13.0.1, ảnh `d14_1.jpg`, mẫu `D:\ảnh chỉnh\IMG_9891.png`:
+- Ngữ cảnh: 89% → 78% còn lại (cửa sổ 258K) cho vòng 0 + 1 lần `lr_set_settings` + vòng 1, tức khoảng
+  28K token (gồm 2 ảnh ghép, JSON và suy nghĩ của model); tổng phiên 55,8K. Không tách được riêng vòng 0/1.
+- Thời gian: 3 phút 9 giây cho vòng 0 → chỉnh (Vibrance −10, Saturation −3) → vòng 1, gồm suy nghĩ.
+- Kết quả: `chroma_de` toàn ảnh 1,5 → 0,8 (chủ thể 2,1 → 1,3; nền 1,4 → 0,7); da ổn; độ sáng gần như không đổi.
+- Nhận xét của Codex: phong cách mẫu là chân dung tối, tương phản cao, tách chủ thể khỏi nền; khác biệt lớn nhất
+  là khung hình và ánh sáng (chỉnh toàn ảnh không làm được), về màu thì ảnh hiện tại bão hoà hơn.
+- Hệ quả cho phase 20: ~1,5 phút và ~14K token mỗi vòng → 10 phút ≈ 6 vòng; ngân sách ngữ cảnh đủ cho ~10 vòng.
