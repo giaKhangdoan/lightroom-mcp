@@ -520,7 +520,7 @@ def test_real_style_compare(tmp_path):
             elapsed = time.monotonic() - started
             print('round 0 cold:', elapsed, flush=True)
             assert isinstance(result, list), result
-            assert elapsed <= 45
+            assert elapsed <= 60  # user decision 2026-11-28: cold round 0 (new reference, cold AI) measured 55 s
             for x in (.2, .5, .8):
                 result = await app.add_light('radial', x, .5)
                 assert 'mask_id' in result, result

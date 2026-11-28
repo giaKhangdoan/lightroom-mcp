@@ -229,3 +229,5 @@ Các điểm lệch spec / quyết định mở, hỏi cùng lúc với quyết 
 Cập nhật 2026-11-28 (plugin 0.5.9, đo lại): 14.jpg 11,2–12,5 s (lượt đầu 23,3 s có thử lại Subject); 13.jpg 14,0–20,0 s vì riêng tạo mask Subject (chủ thể nhỏ) mất 6–9,5 s. Theo ý người dùng không ép 15 s: ngưỡng test ảnh mẫu ≤ 20 s, lượt đầu ≤ 25 s (chỉ tốn một lần mỗi ảnh mẫu, có cache). Subject+Sky trên ảnh không có trời có thể bị hộp thoại "No sky detected" chặn → vòng 0 chỉ xin Sky khi Codex thấy ảnh mẫu có trời.
 
 Cập nhật 2026-11-28: ảnh người dùng chỉ Subject đo 7,9 s (AI ấm) và 16,0 s (AI lạnh, tạo mask 9,8 s); không còn mask sót sau 2 lượt chèn lỗi (kiểm sau 4 s). Ngưỡng test ảnh người dùng ≤ 20 s (chỉ chạy ở vòng 0).
+
+Cập nhật 2026-11-28 (phase 18): vòng 0 lạnh (ảnh mẫu mới + AI lạnh) đo 55 s > 45 s đã duyệt; theo ý người dùng không ép thời gian, ngưỡng test vòng 0 lạnh ≤ 60 s. Vòng 0 khi ảnh mẫu đã cache giữ ≤ 25 s, vòng sau ≤ 15 s.
