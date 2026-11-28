@@ -220,7 +220,9 @@ return function(commands, h)
                 local function create()
                     return tasks.pcall(function()
                         return timed(kind .. '_create', function()
-                            return commands.mask_create({photo_id = args.photo_id, kind = kind}, allowed)
+                            -- Real LR: the first AI subject analysis of a photo can take > 10 s; sky stays at 10 s.
+                            return commands.mask_create({photo_id = args.photo_id, kind = kind,
+                                timeout = kind == 'subject' and 25 or 10}, allowed)
                         end)
                     end)
                 end

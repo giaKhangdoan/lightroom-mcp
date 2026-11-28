@@ -643,7 +643,7 @@ def test_mask_readback_tolerance_and_failed_delete(tmp_path):
 def test_plugin_manifest_version():
     lua = runtime()
     info = lua.execute((PLUGIN / 'Info.lua').read_text(encoding='utf-8'))
-    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 9)
+    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 10)
 
 
 def test_local_probe_restores_after_controller_error(tmp_path):
@@ -1036,9 +1036,10 @@ def test_region_render_lua_cleanup_and_commit(tmp_path):
         assert(result.detected.subject and result.mask_ids.subject == 'new')
         assert(settings.MaskGroupBasedCorrections[1].LocalExposure2012 == 0)
         local misses = 1
-        commands.mask_create = function(...)
+        commands.mask_create = function(a, ...)
+            assert(a.timeout == 25)
             if misses > 0 then misses = misses - 1; error({code = 'NO_DETECTION'}) end
-            return create(...)
+            return create(a, ...)
         end
         result = commands.region_render(args, function() return true end)
         assert(result.detected.subject and result.timings_ms.subject_retry == 1)

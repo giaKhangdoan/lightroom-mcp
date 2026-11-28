@@ -78,7 +78,7 @@ return function(commands, h)
                 end
             end
             tasks.sleep(0.25)
-        until date.currentTime() - start >= 10
+        until date.currentTime() - start >= (tonumber(args.timeout) or 10)
         h.fail('NO_DETECTION', 'No mask detected', 'B?m OK trong Lightroom n?u c? h?p tho?i.')
     end
     function commands.mask_set(args, allowed)

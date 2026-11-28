@@ -122,7 +122,7 @@ class Bridge:
                                           'trong Lightroom nếu có.')
 
     async def call(self, command, *, timeout=None, **args):
-        default = 60 if command == 'region_render' else (
+        default = 90 if command == 'region_render' else (
             45 if command.startswith('mask') else 30 if command == 'render_preview' else 10)
         deadline = time.monotonic() + timeout if timeout is not None else None
         try:
