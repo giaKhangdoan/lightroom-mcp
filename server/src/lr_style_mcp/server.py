@@ -1135,7 +1135,11 @@ async def mask_range(kind: str, x: float, y: float, refine: float = 50, within: 
                     # LR measures lightness relative to the photo's own range (eval 2026-11-29: a dark photo asked
                     # for L 60 got L 30), so rescale by what was actually selected and try again.
                     realised = float(np.median(base_l[selected_map > .5]))
-                    light = float(np.clip(light * max(lab[0], 1) / max(realised, 1), .02, 1))
+                    if kind == 'color':
+                        light = float(np.clip(light * max(lab[0], 1) / max(realised, 1), .02, 1))
+                    else:
+                        # Luminance Range follows the photo's brightness ranking more than L*: shift by rank gap.
+                        light = float(np.clip(light + (base_l < lab[0]).mean() - (base_l < realised).mean(), .02, 1))
                 component, coverage, selected_map = best
                 await write(component, False)
             except BaseException:
