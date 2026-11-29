@@ -218,5 +218,175 @@
     "verification_command": "Acceptance criteria trong plans/ref-style-ai-loop/phase-22-ref-style-eval.md",
     "notes": "Covers stories: US1, US2, US3, US4, US5.",
     "priority": "P1"
+  },
+  {
+    "id": "phase-23-lr-spikes",
+    "title": "Phase 23 — Spike trên Lightroom Classic 13.0.1 thật (S1–S7)",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-23-lr-spikes.md",
+    "notes": "Covers stories: ",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-24-target-draft-scope",
+    "title": "Phase 24 — Ảnh đích không kéo trung vị, bản nháp không chạm da",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-24-target-draft-scope.md",
+    "notes": "Covers stories: ",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-26-element-split",
+    "title": "Phase 26 — Tách chi tiết hai ảnh và ghép cặp (bảng tương ứng phía server)",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-26-element-split.md",
+    "notes": "Covers stories: ",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-27-light-variants",
+    "title": "Phase 27 — Quan hệ sáng và hai phương án ánh sáng (numpy, không ghi LR)",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-27-light-variants.md",
+    "notes": "Covers stories: ",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-28-tilt-crop",
+    "title": "Phase 28 — Đo nghiêng và cân bằng (CropAngle / PerspectiveUpright)",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-28-tilt-crop.md",
+    "notes": "Covers stories: ",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-30-user-examples",
+    "title": "Phase 30 — Thư viện ví dụ của người dùng (collection \"Style Match – examples\")",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-30-user-examples.md",
+    "notes": "Covers stories: ",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-32-skill-install-routing",
+    "title": "Phase 32 — Cài skill, định tuyến qua `instructions` MCP, rút gọn rulebook",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-32-skill-install-routing.md",
+    "notes": "Covers stories: ",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-33-e2e-eval",
+    "title": "Phase 33 — E2E: 5 cặp phase 22, 3 ảnh lỗi, 5 câu góp ý, 3 ảnh nghiêng",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-33-e2e-eval.md",
+    "notes": "Covers stories: ",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-23b-p5-selection-fix",
+    "title": "Phase 23b — Sửa `SELECTION_FAILED` của p5 (vòng 0 trên ảnh mẫu PNG)",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-23b-p5-selection-fix.md",
+    "notes": "",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-25a-qc-flags",
+    "title": "Phase 25a — Cờ QC da, vùng trung tính, lệch tông trong `style_compare`",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-25a-qc-flags.md",
+    "notes": "",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-25b-photo-qc",
+    "title": "Phase 25b — Tool `photo_qc` ngoài phiên style (cho `lr-photo-fix`)",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-25b-photo-qc.md",
+    "notes": "",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-26b-approval-target",
+    "title": "Phase 26b — Cổng duyệt và ảnh đích dựng lại từ bảng tương ứng đã duyệt",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-26b-approval-target.md",
+    "notes": "",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-29a-env-mask-budget",
+    "title": "Phase 29a — Mask môi trường một lệnh, ngân sách mask mới, curve kênh trong mask (nếu S1 GO)",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-29a-env-mask-budget.md",
+    "notes": "",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-29b-skin-guard",
+    "title": "Phase 29b — `skin_guard`: phản chỉnh da có trần sau bước chủ thể",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-29b-skin-guard.md",
+    "notes": "",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-31a-style-copy-skill",
+    "title": "Phase 31a — Skill `lr-style-copy` và tài liệu chung `lr-shared/references/`",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-31a-style-copy-skill.md",
+    "notes": "",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-31b-fix-feedback-skills",
+    "title": "Phase 31b — Skill `lr-photo-fix` và `lr-feedback-tweak`",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-31b-fix-feedback-skills.md",
+    "notes": "",
+    "priority": "P1"
+  },
+  {
+    "id": "phase-33b-tilt-examples-eval",
+    "title": "Phase 33b — E2E riêng: cân bằng (3 ảnh nghiêng) và ví dụ người dùng",
+    "status": "not_started",
+    "evidence": "",
+    "user_visible_behavior": "",
+    "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-33b-tilt-examples-eval.md",
+    "notes": "",
+    "priority": "P1"
   }
 ]

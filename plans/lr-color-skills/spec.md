@@ -1,7 +1,7 @@
 # Spec: bộ skill phối màu tự động cho Codex (lr-color-skills)
 
 **Date:** 2026-11-28
-**Status:** Draft (cập nhật 2026-11-29 sau phase 22)
+**Status:** Approved (2026-11-29, D1–D8 đã chốt)
 
 ---
 
@@ -113,7 +113,7 @@
 
 - Đồng bộ màu một bộ nhiều ảnh, preset/profile, export, healing, Lens Blur, Generative Remove. (Crop/xoay đã chuyển vào FR-15.)
 - Viết lại kho kiến thức `docs/color-knowledge/` (chỉ trích ý và trỏ tới).
-- Đổi thuật toán ảnh đích / `style_draft` (trừ khi E2E chỉ ra là nguyên nhân chính).
+- ~~Đổi thuật toán ảnh đích / `style_draft`~~ — **đưa vào phạm vi** (D1, người dùng duyệt 2026-11-29): ảnh đích kéo cả nền về màu trung vị nền ảnh mẫu và bản nháp ghi slider toàn ảnh làm da ăn màu.
 
 ---
 
