@@ -654,6 +654,14 @@ def test_mask_person_builds_people_parts_from_subject(backend, monkeypatch):
         result = await app.mask_person(['hair'])
         assert result['ai_masks_pending'] == 0 and result['hint'] is None, result
         assert (await app.revert_last(confirm=True))['masks_restored'] == '100%'
+        # Update runs but LR finds no person: the empty parts are removed and the caller is told to fall back.
+        monkeypatch.setattr(app, 'press_update_ai_settings', lambda: True)
+        real_sleep = asyncio.sleep
+        monkeypatch.setattr(app.asyncio, 'sleep', lambda *_: real_sleep(0))
+        before = copy.deepcopy(backend.settings.get('MaskGroupBasedCorrections', []))
+        result = await app.mask_person(['facial_skin'])
+        assert result['error']['code'] == 'PEOPLE_UNAVAILABLE', result
+        assert backend.settings.get('MaskGroupBasedCorrections', []) == before
         await app.bridge.close()
     asyncio.run(check())
 

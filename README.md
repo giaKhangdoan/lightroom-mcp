@@ -133,6 +133,7 @@ chỉ yêu cầu vùng `sky` khi cần. Bắt đầu vòng 0 mới chỉ khi ng�
 | `STEP_LIMIT` | Slider change exceeds the round limit. | Choose a value in `allowed`. |
 | `ROUND_LIMIT` | The stage exceeded its time or round limit. | Restore the best round or wait for feedback. |
 | `BRIGHTNESS_LOCKED` | Brightness is locked. | Unlock only at the user's request. |
+| `PEOPLE_UNAVAILABLE` | Lightroom found no person in the photo for `mask_person` (even its own People panel). | Use `mask_range` on the skin with a radial `within`. |
 | `TOO_MANY_SLIDERS` | More than 25 global sliders would be changed. | Reduce the number of sliders. |
 | `MASK_LIMIT` | Phiên phong cách đã đủ bốn mask của công cụ. | Không xoá mask vùng; hỏi người dùng trước khi bắt đầu lại. |
 | `MASK_DELETE_FAILED` | Mask vẫn còn sau lệnh xoá. | Kiểm tra mask trong LR, thử lại hoặc dùng snapshot. |

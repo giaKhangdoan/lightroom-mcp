@@ -68,7 +68,8 @@ by halves. If a user says "no visible change", double the last moves.
   (Update AI Settings) so LrC 13.0.1 builds them; if `ai_masks_pending` stays > 0, ask the user to press Ctrl+Alt+U
   in Lightroom once, then compare. Skin, face, lips, hair or clothes requests (a cast on skin, "da hồng",
   "môi", "áo bớt rực") must use these part masks, never the whole `subject` mask, which also recolours
-  clothes and hair; `mask_range` with a radial `within` is only the fallback.
+  clothes and hair; `mask_range` with a radial `within` is only the fallback
+  (also when `mask_person` returns `PEOPLE_UNAVAILABLE`: Lightroom found no person in that photo).
 
 ## See the images
 

@@ -1338,6 +1338,17 @@ async def mask_person(parts: list[str]) -> dict:
                         break
                 data['last_written_settings'] = await stable_settings(photo['photo_id'])
                 save_session(path, data)
+                if pending:
+                    # Update ran but LR found no person (phase 22 p2: "Unable to select facial skin in this photo",
+                    # even by hand): remove the empty parts instead of leaving warning masks behind.
+                    keep = [m for m in data['last_written_settings'].get('MaskGroupBasedCorrections') or []
+                            if m.get('CorrectionID') not in ids.values()]
+                    await bridge.call('masks_write', photo_id=photo['photo_id'], replace=keep, loose=True, timeout=45)
+                    data['tool_masks'] = [m for m in data.get('tool_masks', []) if m not in ids.values()]
+                    data['last_written_settings'] = await stable_settings(photo['photo_id'])
+                    save_session(path, data)
+                    raise BridgeError('PEOPLE_UNAVAILABLE', 'Lightroom found no person for these part masks',
+                                      hint='Use mask_range sampled on the skin with a radial within around the face.')
             return {'masks': ids, 'ai_masks_pending': pending,
                     'hint': 'Ask the user to click "Update" on "Some AI masks need to be updated" in Lightroom, '
                             'then compare.' if pending else None}
