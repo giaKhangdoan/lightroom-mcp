@@ -66,8 +66,9 @@ by halves. If a user says "no visible change", double the last moves.
 - Subject parts: `mask_person(parts)` creates Lightroom People part masks (facial_skin, eyebrows, body_skin, hair,
   lips, eye_sclera, iris_pupil, clothes) and returns their ids for `mask_set`. The server presses Ctrl+Alt+U
   (Update AI Settings) so LrC 13.0.1 builds them; if `ai_masks_pending` stays > 0, ask the user to press Ctrl+Alt+U
-  in Lightroom once, then compare. Prefer part masks over the whole `subject`, e.g. facial_skin
-  for a yellow cast on skin; `mask_range` with a radial `within` is the fallback.
+  in Lightroom once, then compare. Skin, face, lips, hair or clothes requests (a cast on skin, "da hồng",
+  "môi", "áo bớt rực") must use these part masks, never the whole `subject` mask, which also recolours
+  clothes and hair; `mask_range` with a radial `within` is only the fallback.
 
 ## See the images
 
