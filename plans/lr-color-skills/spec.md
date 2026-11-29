@@ -45,7 +45,7 @@
    - `lr-photo-fix` (sửa lỗi ảnh, không cần ảnh mẫu),
    - `lr-feedback-tweak` (chỉnh theo góp ý trên ảnh đang chỉnh).
    Nguồn nằm trong repo; có script/hướng dẫn cài vào `~/.codex/skills/`. Phần `description` có từ khoá tiếng Việt và tiếng Anh để Codex tự kích hoạt; `$tên-skill` vẫn gọi tay được.
-2. **FR-02 — Pipeline `lr-style-copy`** (theo luồng 12 bước của `docs/color-knowledge/00_README.md` và 9 bước của `05_quy_trinh_chinh_mau.md`):
+2. **FR-02 — Pipeline `lr-style-copy`** (theo luồng 12 bước của `docs/color-knowledge/00_README.md`, quy trình 10 bước Phần VIII và phân tích ngược 15 bước Phần VI — xem bảng "Hai bộ trình tự"):
    1. đọc ảnh và chẩn đoán ảnh cần chỉnh: tình huống ánh sáng L01–L24, lỗi P01–P20;
    2. `style_compare` vòng 0 và phân tích ngược ảnh mẫu theo 15 bước, tách phần ánh sáng (không chép) khỏi phần phong cách (chép);
    3. viết **thẻ phong cách + danh sách lỗi + kế hoạch theo bước + biên độ dự kiến** → **dừng một lần chờ duyệt**;
@@ -148,6 +148,29 @@ Thẻ phong cách (người dùng): tên phong cách; gam màu của phong cách
 Đông Á xanh lá lạnh hoặc cam vàng ấm — nêu biến thể nào khớp ảnh mẫu); màu chủ đạo; gợi ý phối màu. Gợi ý phối màu kiểu
 chung chung dễ gây nhầm, nên phải gắn với bảng tương ứng chi tiết của chính cặp ảnh (vật nào đổi thành màu gì, vì sao).
 Điểm dừng duyệt duy nhất cho xem **cả hai phương án ánh sáng** (ảnh ghép cạnh nhau) để người dùng chọn cùng lúc duyệt thẻ.
+
+## Hai bộ trình tự người dùng gửi (2026-11-27) — bắt buộc trong pipeline
+
+**Quy trình chỉnh màu chuyên nghiệp 10 bước (Phần VIII)** → bước của `lr-style-copy` / công cụ:
+
+| # | Bước | Trong pipeline | Công cụ |
+|---|---|---|---|
+| 01 | Image Analysis | đọc 2 ảnh, chẩn đoán ánh sáng L01–L24, lỗi P01–P20, đo độ nghiêng | `style_compare` vòng 0, `analyze_*`, đo nghiêng (FR-15) |
+| 02 | Color Intent | thẻ phong cách + biến thể gam màu + bảng tương ứng chi tiết → **điểm dừng duyệt** (kèm 2 phương án ánh sáng) | FR-11, tách chi tiết phía server |
+| 03 | Base Correction | Profile, WB theo ánh sáng của chính ảnh, cân bằng/crop (crop chỉ khi duyệt) | `lr_set_settings`, CropAngle/Upright |
+| 04 | Tonal Design | tương phản, curve, điểm đen/trắng; Exposure khoá | Tone Curve, Basic |
+| 05 | Color Design | HSL, Calibration (Point Color chưa dùng được) | `lr_set_settings` |
+| 06 | Creative Color Grading | phong cách lên **môi trường qua mask** (FR-12), không ám chủ thể | mask nền/`mask_range`/curve kênh màu trong mask (cần spike) |
+| 07 | Local Adjustment | chủ thể sau cùng: da (FR-13), môi/mắt/tóc/áo, ánh sáng chủ thể ↔ nền (FR-14) | `mask_person`, `mask_set`, `add_light` |
+| 08 | Finishing | ngoài phạm vi màu (sharpen, noise, grain, vignette) — chỉ báo nếu cần | – |
+| 09 | Color Matching & QC | cờ da, lệch tông chủ thể (FR-16), ám vùng trung tính (FR-12), clipping | `style_compare`, `subject_qc` |
+| 10 | Export & Color Management | ngoài phạm vi | – |
+
+**Phân tích ngược 15 bước (Phần VI §20)** — chạy ở bước 01–02 trên **ảnh mẫu**, kết quả vào thẻ phong cách và bảng tương ứng:
+nguồn sáng/đặc tính ánh sáng → exposure tổng thể → black/white point → tương phản → bảng màu chủ đạo → hue, saturation,
+luminance từng nhóm màu → màu shadows, midtones, highlights → màu da → tách chủ thể/hậu cảnh → grain/texture/độ nét →
+dựng lại tone trên ảnh gốc. Phần ánh sáng (bước 1–4) là của cảnh mẫu, không chép; phần phong cách (5–13) mới chép, qua
+bảng tương ứng chi tiết và luật da.
 
 ## [NEEDS CLARIFICATION]
 
