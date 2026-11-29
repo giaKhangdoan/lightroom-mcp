@@ -77,9 +77,9 @@
     - nếu được thì thêm tool và cập nhật skill.
 
 11. **FR-11 — Bảng tương ứng chi tiết (phase 22):** trước khi ghi, `lr-style-copy` lập bảng: chi tiết | có ở mẫu? | có ở ảnh cần chỉnh? | màu mẫu (đo + mô tả) | màu hiện tại | quyết định (khớp / điều chỉnh cho hợp / giữ / bỏ qua) | lý do (vai trò trong thẻ phong cách). Chi tiết có ở mẫu mà ảnh cần chỉnh không có thì không áp; chi tiết chỉ ảnh cần chỉnh có thì chọn màu hợp thẻ phong cách. Server hỗ trợ bằng số đo theo vùng/chi tiết (mask AI, `mask_range`, `mask_person`) thay vì chỉ toàn ảnh. Mỗi vòng đối chiếu lại bảng.
-12. **FR-12 — Chống ám màu chủ đạo:** lớp chỉnh toàn ảnh chỉ mang phần chung (ánh sáng, không khí, tương phản); màu riêng của chi tiết đi qua mask. QC: các vùng gần trung tính của ảnh cần chỉnh (áo trắng, nón, tường sáng) không bị dịch sắc độ quá ngưỡng (đề xuất Δab > 6) trừ khi thẻ phong cách yêu cầu.
-13. **FR-13 — Da an toàn và bộ phận:** công thức khử ám da kéo hue về 45–55° và giảm trục ám, giữ chroma ≥ lúc đầu − 20% và L không tăng quá +4 (chống bệch, hồng giả); môi/mắt/tóc/áo chỉnh riêng bằng `mask_person` (đã có; `mask_range` + `within` khi Lightroom không nhận ra người). Cờ QC: `skin_pale`, `skin_pink`.
-14. **FR-14 — Ánh sáng hợp tổng thể:** đo và so quan hệ sáng của mẫu (chủ thể ↔ nền, vùng sáng/bóng, hướng sáng) với ảnh cần chỉnh; chỉnh bằng mask (chủ thể, nền, gradient) để quan hệ khớp mà không đổi Exposure toàn ảnh; báo lệch trong `style_compare`.
+12. **FR-12 — Chống ám màu chủ đạo** (người dùng: ghét áp màu lên toàn ảnh — gây lệch, rực, mất tự nhiên; phong cách áp lên môi trường qua mask, chủ thể xử lý sau cùng cho hợp ảnh đã áp): lớp chỉnh toàn ảnh chỉ mang phần chung (ánh sáng, không khí, tương phản); màu riêng của chi tiết đi qua mask. QC: các vùng gần trung tính của ảnh cần chỉnh (áo trắng, nón, tường sáng) không bị dịch sắc độ quá ngưỡng (đề xuất Δab > 6) trừ khi thẻ phong cách yêu cầu.
+13. **FR-13 — Da an toàn và bộ phận** (người dùng chốt: da *ăn một chút* ánh sáng chung — cảnh ấm thì da hơi ấm hơn — nhưng không bao giờ vàng, hồng giả hay bệch; không cố tái tạo da của ảnh mẫu): công thức khử ám da kéo hue về 45–55° và giảm trục ám, giữ chroma ≥ lúc đầu − 20% và L không tăng quá +4 (chống bệch, hồng giả); môi/mắt/tóc/áo chỉnh riêng bằng `mask_person` (đã có; `mask_range` + `within` khi Lightroom không nhận ra người). Cờ QC: `skin_pale`, `skin_pink`.
+14. **FR-14 — Ánh sáng hợp tổng thể** (người dùng chốt: khi ảnh cần chỉnh không hợp ánh sáng của mẫu, thử cả hai phương án — giữ ánh sáng gốc chỉ mượn màu, và kéo ánh sáng theo mẫu mức vừa — rồi chọn cái hợp nhất, báo lý do): đo và so quan hệ sáng của mẫu (chủ thể ↔ nền, vùng sáng/bóng, hướng sáng) với ảnh cần chỉnh; chỉnh bằng mask (chủ thể, nền, gradient) để quan hệ khớp mà không đổi Exposure toàn ảnh; báo lệch trong `style_compare`.
 15. **FR-15 — Crop và cân bằng:** server đo độ nghiêng (đường thẳng đứng/chân trời, numpy), Codex xác nhận bằng mắt; sửa bằng `CropAngle` hoặc Upright Level/Auto qua plugin **trước vòng 0**; crop bố cục chỉ đề xuất, áp khi người dùng duyệt.
 16. **FR-16 — QC chủ thể ↔ tổng thể:** `style_compare` báo độ lệch sắc độ của chủ thể so với độ dịch chung của ảnh (chủ thể bị kéo khác hướng tổng thể = "lệch tông"), cờ `subject_offtone`.
 
@@ -134,6 +134,14 @@ Người dùng chấm 5 cặp (`eval/results.md`): cả 5 cặp mắc chung các
 - Ánh sáng chưa chỉnh cho hợp tổng thể; không nhận ra ảnh cần crop/cân bằng.
 - Codex có xem ảnh nhưng vẫn giống chỉnh theo quy trình hơn là hiểu lệch ở đâu.
 - Đã có công cụ: `mask_range` (+ `within`), `mask_person` (bộ phận người, tự Update), Calibration, Tone Curve, ảnh đích mạnh, `subject_qc`.
+
+## Quy trình của người dùng (2026-11-29, làm khuôn cho skill)
+
+1. Đọc phong cách: ảnh mẫu kể câu chuyện/mood gì, phối màu kiểu gì (người dùng vẫn nhờ ChatGPT mô tả).
+2. Xét ảnh cần chỉnh có cho phép đi theo không (ánh sáng, bối cảnh), tới mức nào.
+3. Áp phong cách lên môi trường; chi tiết không có vật tương ứng thì bỏ qua.
+4. Sau cùng chỉnh chủ thể và da cho hợp ảnh đã áp màu: không ám, không bệch, không trắng hồng.
+Lỗi ghét nhất: da/chủ thể ám vàng; da trắng hồng, bệch. Kế đó: ám màu chủ đạo lên toàn ảnh.
 
 ## [NEEDS CLARIFICATION]
 
