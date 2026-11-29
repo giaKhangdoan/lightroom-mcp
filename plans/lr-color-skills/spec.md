@@ -14,7 +14,7 @@
 ## User Stories
 
 - **[P1]** Là người chỉnh ảnh, tôi muốn nói "chép phong cách ảnh X sang ảnh đang chọn" và Codex tự chạy hết quy trình (đọc 2 ảnh → chẩn đoán → phân tích ngược → thẻ phong cách → chỉnh → tự QC → chỉnh lại → báo cáo), chỉ dừng một lần để tôi duyệt thẻ phong cách.
-  Accepted when: trên 5 cặp ảnh của phase 22, Codex tự chọn đúng skill (không gõ `$`), dừng đúng một lần trước khi ghi, và người dùng chấm đạt ≥ 4/5 [NEEDS CLARIFICATION: ngưỡng].
+  Accepted when: trên 5 cặp ảnh của phase 22, Codex tự chọn đúng skill (không gõ `$`), dừng đúng một lần trước khi ghi, và người dùng chấm đạt ≥ 4/5.
 
 - **[P1]** Là người chỉnh ảnh, tôi muốn nói "sửa ảnh này" (đục, mờ, ám màu, chủ thể tối…) và Codex tự chẩn đoán, đưa danh sách lỗi + cách sửa để tôi duyệt một lần, rồi tự sửa và tự kiểm tra.
   Accepted when: trên 3 ảnh lỗi thử (đục/haze, chủ thể tối, ám màu), Codex nêu đúng lỗi chính và sửa; chủ thể không tối hơn và không mờ hơn lúc đầu (số đo QC); người dùng chấm đạt ≥ 2/3.
@@ -101,7 +101,7 @@
 ## Success Criteria
 
 - [ ] Tự kích hoạt: 3/3 loại yêu cầu (chép phong cách, sửa ảnh, góp ý) gọi đúng skill mà không gõ `$`.
-- [ ] Chép phong cách: 5 cặp phase 22 đạt ≥ 4/5; 0/5 chủ thể tối, mờ hoặc kỳ [NEEDS CLARIFICATION: người dùng chốt ngưỡng].
+- [ ] Chép phong cách: 5 cặp phase 22 đạt ≥ 4/5; 0/5 chủ thể tối, mờ hoặc kỳ.
 - [ ] Sửa lỗi ảnh: 3 ảnh lỗi thử đạt ≥ 2/3; trên cả 3 ảnh, cờ `subject_darker` và `subject_softer` đều tắt ở kết quả cuối.
 - [ ] Góp ý: 5/5 câu mẫu được dịch đúng theo bảng từ ngữ (kiểm bằng fake test trên lời gọi tool hoặc đọc log E2E).
 - [ ] Mỗi pipeline dừng đúng một lần trước khi ghi (`lr-style-copy`, `lr-photo-fix`) hoặc không dừng (`lr-feedback-tweak`), theo log E2E.
@@ -176,7 +176,7 @@ bảng tương ứng chi tiết và luật da.
 
 - [ ] Ngưỡng QC mới (Δab vùng trung tính, da bệch/hồng, lệch tông chủ thể) — đo trên 5 cặp phase 22 khi lập plan.
 - [x] Bảng tương ứng chi tiết: **server tự tách** chi tiết trên cả hai ảnh (mask AI, mask theo màu, mask bộ phận người), đo màu từng phần và ghép cặp; Codex nhìn để xác nhận/đặt tên rồi quyết định (người dùng chọn 2026-11-29).
-- [ ] Cách người dùng cung cấp ví dụ (thư mục, số lượng) cho FR-17.
+- [x] Ví dụ FR-17: collection "Style Match – examples" trong catalog, 3–5 ảnh; tool đọc thông số Lightroom và render trước/sau.
 
-- [ ] Ngưỡng đạt: đề xuất 5 cặp ≥ 4/5, 0/5 chủ thể tối/mờ/kỳ, ≤ 10 phút không tính chờ duyệt — người dùng chưa xác nhận.
+- [x] Ngưỡng đạt: 5 cặp ≥ 4/5, 0/5 chủ thể kỳ/da ám/bệch, ≤ 10 phút không tính chờ duyệt (người dùng chốt 2026-11-29).
 - [ ] Ngưỡng cờ `subject_darker` / `subject_softer` (đề xuất: L trung vị chủ thể giảm > 3; tương phản cục bộ giảm > 15%) — chốt khi lập plan, đo trên ảnh thật.
