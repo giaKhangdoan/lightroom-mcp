@@ -51,6 +51,14 @@ def test_masks_session_and_ownership(backend, monkeypatch):
         assert data['last_written_settings'] == backend.settings
         assert (await app.mask_delete(ident))['deleted'] == ident
         assert len((await app.mask_list())['masks']) == 20
+        # A mask made in the LR UI during the session (People part, eyedropper range) can be adjusted and undone;
+        # the user's earlier masks stay protected from deletion.
+        backend.settings['MaskGroupBasedCorrections'].append({'CorrectionID': 'ui-face-skin', 'params': {}})
+        result = await app.mask_set('ui-face-skin', {'Temp': -10})
+        assert not result.get('error'), result
+        assert (await app.mask_delete('user-1'))['error']['code'] == 'NOT_OWNED'
+        # Outside a style session a UI edit between tool calls starts a new session, so it becomes the baseline.
+        assert (await app.revert_last(confirm=True))['masks_restored'] == '100%'
         await app.bridge.close()
     run(check())
 
@@ -609,4 +617,10 @@ def test_real_mask_range():
                 assert reverted['masks_restored'] == '100%'
             await app.bridge.close()
     asyncio.run(check())
+
+
+def test_mask_owned_adopts_masks_made_after_the_session_started():
+    data = {'tool_masks': ['tool-1'], 'start_settings': {'MaskGroupBasedCorrections': [{'CorrectionID': 'user-1'}]}}
+    assert app.mask_owned(data, 'tool-1') and app.mask_owned(data, 'ui-face-skin')
+    assert not app.mask_owned(data, 'user-1')
 

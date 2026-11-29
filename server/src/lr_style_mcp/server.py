@@ -809,6 +809,13 @@ async def stable_settings(photo_id, before=None):
     raise BridgeError('READBACK_TIMEOUT', 'Mask settings did not become stable')
 
 
+def mask_owned(data, ident):
+    """Tool masks, plus masks created after the session started (e.g. by the UI); never the user's earlier ones.
+    revert_last restores the start mask array, so adopting them keeps undo complete."""
+    start_ids = {m.get('CorrectionID') for m in data.get('start_settings', {}).get('MaskGroupBasedCorrections') or []}
+    return ident in data.get('tool_masks', []) or ident not in start_ids
+
+
 async def mask_operation(command, args, write=True, owned=False):
     if operation_lock.locked() or pending_render is not None:
         return error(BridgeError('BUSY'))
@@ -825,13 +832,16 @@ async def mask_operation(command, args, write=True, owned=False):
                      session.latest(info['catalog_path'], photo['photo_id']))
             if found:
                 check_round_limit(found[1])
-            if owned and (not found or args['mask_id'] not in found[1].get('tool_masks', [])):
+            if owned and (not found or not mask_owned(found[1], args['mask_id'])):
                 raise BridgeError('NOT_OWNED')
             if command == 'mask_create':
                 check_mask_budget(found)
             path, data = await mask_session(photo, info['catalog_path'], found)
-            if owned and args['mask_id'] not in data.get('tool_masks', []):
+            if owned and not mask_owned(data, args['mask_id']):
                 raise BridgeError('NOT_OWNED')
+            if owned and args['mask_id'] not in data.setdefault('tool_masks', []):
+                # Made in the LR UI during this session (People parts, eyedropper Color Range): adopt it.
+                data['tool_masks'].append(args['mask_id'])
             if command == 'mask_set':
                 check_local(data, args['mask_id'], args['params'], data['last_written_settings'])
             touched = data.get('masks_touched', False)

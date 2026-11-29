@@ -63,9 +63,12 @@ by halves. If a user says "no visible change", double the last moves.
 - `mask_range(kind, x, y, refine, within)`: Color/Luminance Range mask sampled at a point (a floor, a wall,
   bright patches). Same-colour objects merge; limit with `within` (linear/radial). Look at the returned red
   overlay before using `mask_set` on it.
-- Subject parts: LR 13.0.1 People part masks (face skin, lips, hair, eyes, clothes) are not reachable from
-  the SDK. Use `mask_range` sampled on the part with `within` a small radial around it (face skin: sample
-  the cheek, radial over the face) instead of the whole `subject` mask, e.g. to remove a yellow cast on skin.
+- Subject parts (face skin, lips, hair, eyes, clothes) are not reachable from the SDK. If you can operate
+  the Lightroom window (computer use), create them there between tool calls, keeping the same photo selected:
+  Masking → Create New Mask → People → Person 1 → tick the part → Create Mask (or Color Range and click the
+  part with its eyedropper). Then `mask_list` gives its id and `mask_set` adjusts it; masks made during the
+  style session are undone by `revert_last` like tool masks. Otherwise use `mask_range` sampled on the part
+  with `within` a small radial around it. Prefer a part mask over the whole `subject`, e.g. for skin casts.
 
 ## See the images
 
