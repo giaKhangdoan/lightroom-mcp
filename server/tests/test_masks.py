@@ -229,7 +229,7 @@ def test_every_mcp_tool_respects_mask_write_boundary(backend, monkeypatch, tmp_p
         await app.server.call_tool('add_light', {'kind': 'radial', 'x': .25, 'y': .25})
         await app.server.call_tool('revert_last', {})
         names = set(calls) | {'mask_set', 'mask_delete', 'add_light', 'revert_last', 'style_compare',
-                              'style_draft', 'style_feedback', 'style_restore_round', 'mask_range'}
+                              'style_draft', 'style_feedback', 'style_restore_round', 'mask_range', 'mask_person'}
         assert {tool.name for tool in await app.server.list_tools()} == names
         writes = [(cmd, args) for cmd, args in backend.commands if cmd == 'masks_write']
         assert len(writes) == 2 and 'append' in writes[0][1] and 'replace' in writes[1][1]
@@ -623,4 +623,53 @@ def test_mask_owned_adopts_masks_made_after_the_session_started():
     data = {'tool_masks': ['tool-1'], 'start_settings': {'MaskGroupBasedCorrections': [{'CorrectionID': 'user-1'}]}}
     assert app.mask_owned(data, 'tool-1') and app.mask_owned(data, 'ui-face-skin')
     assert not app.mask_owned(data, 'user-1')
+
+
+def test_mask_person_builds_people_parts_from_subject(backend, monkeypatch):
+    async def check():
+        monkeypatch.setattr(app, 'bridge', Bridge(backend.path))
+        assert (await app.mask_person(['nose']))['error']['code'] == 'INVALID_ARGUMENT'
+        assert (await app.mask_person([]))['error']['code'] == 'INVALID_ARGUMENT'
+        original = copy.deepcopy(backend.settings.get('MaskGroupBasedCorrections', []))
+        result = await app.mask_person(['facial_skin', 'lips'])
+        assert set(result['masks']) == {'facial_skin', 'lips'} and result['ai_masks_pending'] == 2, result
+        masks = backend.settings['MaskGroupBasedCorrections']
+        parts = [m['CorrectionMasks'][0] for m in masks if m['CorrectionID'] in result['masks'].values()]
+        # People parts: subject's image component, no digest (LR rebuilds it), category per part.
+        assert [(p['MaskSubType'], p['MaskSubCategoryID'], 'MaskDigest' in p) for p in parts] == [
+            (0, 2, False), (0, 6, False)]
+        assert len(masks) == len(original) + 2  # the temporary subject mask is gone
+        assert not (await app.mask_set(result['masks']['lips'], {'Saturation': -20})).get('error')
+        assert (await app.revert_last(confirm=True))['masks_restored'] == '100%'
+        assert backend.settings.get('MaskGroupBasedCorrections', []) == original
+        await app.bridge.close()
+    asyncio.run(check())
+
+
+@pytest.mark.lr
+def test_real_mask_person():
+    if os.environ.get('LRSM_TEST_ALLOW_WRITES') != '1':
+        pytest.skip('Set LRSM_TEST_ALLOW_WRITES=1')
+
+    async def check():
+        made = False
+        try:
+            result = await app.mask_person(['facial_skin', 'lips', 'hair', 'clothes'])
+            print('mask_person:', result, flush=True)
+            made = 'masks' in result
+            assert made, result
+            for part, ident in result['masks'].items():
+                assert not (await app.mask_set(ident, {'Exposure': -1})).get('error'), part
+            input('Bấm "Update" ở thông báo "Some AI masks need to be updated" trong Lightroom, đợi xong; kiểm tra da '
+                  'mặt, môi, tóc, áo đều tối đi. Nhấn Enter: ')
+            settings = await app.bridge.call('get_settings', photo_id=(await app.selected())['photo_id'])
+            print('ai_masks_pending after Update:', app.ai_pending(settings), flush=True)
+            assert app.ai_pending(settings) == 0
+        finally:
+            if made:
+                reverted = await app.revert_last(confirm=True)
+                print('Kết quả hoàn tác:', reverted, flush=True)
+                assert reverted['masks_restored'] == '100%'
+            await app.bridge.close()
+    asyncio.run(check())
 

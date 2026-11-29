@@ -63,12 +63,11 @@ by halves. If a user says "no visible change", double the last moves.
 - `mask_range(kind, x, y, refine, within)`: Color/Luminance Range mask sampled at a point (a floor, a wall,
   bright patches). Same-colour objects merge; limit with `within` (linear/radial). Look at the returned red
   overlay before using `mask_set` on it.
-- Subject parts (face skin, lips, hair, eyes, clothes) are not reachable from the SDK. If you can operate
-  the Lightroom window (computer use), create them there between tool calls, keeping the same photo selected:
-  Masking → Create New Mask → People → Person 1 → tick the part → Create Mask (or Color Range and click the
-  part with its eyedropper). Then `mask_list` gives its id and `mask_set` adjusts it; masks made during the
-  style session are undone by `revert_last` like tool masks. Otherwise use `mask_range` sampled on the part
-  with `within` a small radial around it. Prefer a part mask over the whole `subject`, e.g. for skin casts.
+- Subject parts: `mask_person(parts)` creates Lightroom People part masks (facial_skin, eyebrows, body_skin, hair,
+  lips, eye_sclera, iris_pupil, clothes) and returns their ids for `mask_set`. On LrC 13.0.1 they take effect only
+  after the user clicks "Update" on "Some AI masks need to be updated": set the part masks, then ask the user once
+  and compare (`ai_masks_pending` in style_compare). Prefer part masks over the whole `subject`, e.g. facial_skin
+  for a yellow cast on skin; `mask_range` with a radial `within` is the fallback.
 
 ## See the images
 

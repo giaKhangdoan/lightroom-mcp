@@ -1192,6 +1192,94 @@ async def mask_range(kind: str, x: float, y: float, refine: float = 50, within: 
                 render_path.unlink(missing_ok=True)
 
 
+
+# MaskSubCategoryID of LR People part masks (spike/people_*_spike.py on LrC 13.0.1, 2026-11-29).
+PERSON_PARTS = {'facial_skin': 2, 'eyebrows': 3, 'body_skin': 4, 'hair': 5, 'lips': 6, 'eye_sclera': 8,
+                'iris_pupil': 9, 'clothes': 11}
+
+
+def ai_pending(settings):
+    """AI mask components LR still has to build (no MaskDigest yet): the user must click Update on LrC < 13.3."""
+    return sum(1 for entry in settings.get('MaskGroupBasedCorrections') or []
+               for part in entry.get('CorrectionMasks') or []
+               if part.get('What') == 'Mask/Image' and not part.get('MaskDigest'))
+
+
+@server.tool()
+async def mask_person(parts: list[str]) -> dict:
+    """Create Lightroom People part masks for the main person: facial_skin, eyebrows, body_skin, hair, lips,
+    eye_sclera, iris_pupil, clothes. Returns {part: mask_id}; set each with mask_set. On LrC 13.0.1 Lightroom
+    builds them only after the user clicks "Update" on "Some AI masks need to be updated": ask once, then compare."""
+    if (not isinstance(parts, list) or not parts or len(set(parts)) != len(parts)
+            or any(part not in PERSON_PARTS for part in parts)):
+        return error(BridgeError('INVALID_ARGUMENT', 'parts: ' + ', '.join(PERSON_PARTS)))
+    if operation_lock.locked() or pending_render is not None:
+        return error(BridgeError('BUSY'))
+    async with operation_lock:
+        try:
+            info = await bridge.call('ping')
+            if not info.get('catalog_allowed'):
+                raise BridgeError('CATALOG_NOT_ALLOWED')
+            photo = await selected()
+            check_style_pin(info, photo)
+            found = (session.latest_style_open(info['catalog_path'], photo['photo_id']) or
+                     session.latest(info['catalog_path'], photo['photo_id']))
+            if found and is_open_style(found[1]):
+                mask_budget(found[1], len(parts))
+            if found:
+                check_round_limit(found[1])
+            path, data = await mask_session(photo, info['catalog_path'], found)
+            before = await bridge.call('get_settings', photo_id=photo['photo_id'])
+            others = before.get('MaskGroupBasedCorrections') or []
+            data['masks_touched'] = True
+            save_session(path, data)
+            # The SDK cannot create People masks (it opens the person picker), but a Subject mask carries the same
+            # image detection, so its component is turned into People parts.
+            subject_id = (await bridge.call('mask_create', photo_id=photo['photo_id'], kind='subject'))['mask_id']
+            current = (await bridge.call('get_settings', photo_id=photo['photo_id'])).get(
+                'MaskGroupBasedCorrections') or []
+            subject = next((m for m in current if m.get('CorrectionID') == subject_id), None)
+            template = ((subject or {}).get('CorrectionMasks') or [{}])[0]
+            entries, ids = [], {}
+            try:
+                if template.get('What') != 'Mask/Image':
+                    raise BridgeError('UNSUPPORTED', 'Subject mask has no AI image component')
+                for name in parts:
+                    part = {k: v for k, v in template.items() if k not in ('MaskDigest', 'ModelVersion')}
+                    part.update(MaskID=str(uuid.uuid4()).upper(), MaskSyncID=uuid.uuid4().hex.upper(), MaskSubType=0,
+                                MaskSubCategoryID=PERSON_PARTS[name],
+                                MaskName='Person 1 - ' + name.replace('_', ' ').title())
+                    ids[name] = str(uuid.uuid4()).upper()
+                    entries.append({'What': 'Correction', 'CorrectionID': ids[name],
+                                    'CorrectionSyncID': uuid.uuid4().hex.upper(), 'CorrectionName': part['MaskName'],
+                                    'CorrectionActive': True, 'CorrectionAmount': 1, 'CorrectionReferenceX': .5,
+                                    'CorrectionReferenceY': .5, 'CorrectionMasks': [part]})
+                data.setdefault('tool_masks', []).extend(ids.values())
+                if session.live_style(data, time.time()):
+                    data['style'].setdefault('new_masks', []).extend(ids.values())
+                save_session(path, data)
+                version = info.get('lr_version') or {}
+                rebuilds = (version.get('major', 0), version.get('minor', 0)) >= (13, 3)
+                # Drop the temporary subject; LR rewrites AI parts it must build, so only ids are checked.
+                await bridge.call('masks_write', photo_id=photo['photo_id'], replace=others + ([] if rebuilds else
+                                  entries), loose=True, timeout=45)
+                if rebuilds:
+                    await bridge.call('masks_preset', photo_id=photo['photo_id'], value=entries, timeout=120)
+            except BaseException:
+                with anyio.CancelScope(shield=True):
+                    await bridge.call('masks_write', photo_id=photo['photo_id'], replace=others, loose=True, timeout=45)
+                    data['tool_masks'] = [m for m in data.get('tool_masks', []) if m not in ids.values()]
+                    save_session(path, data)
+                raise
+            data['last_written_settings'] = await stable_settings(photo['photo_id'], before)
+            save_session(path, data)
+            pending = ai_pending(data['last_written_settings'])
+            return {'masks': ids, 'ai_masks_pending': pending,
+                    'hint': 'Ask the user to click "Update" on "Some AI masks need to be updated" in Lightroom, '
+                            'then compare.' if pending else None}
+        except (BridgeError, ValueError, OSError, TypeError, KeyError) as exc:
+            return error(exc)
+
 def style_archive(path, arrays):
     name = None
     try:
@@ -1539,7 +1627,7 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                                'start': round(start_hue, 1) if start_hue is not None else None, 'ok': ok},
                       'out_of_gamut': compact_outside[:6 if first else 3],
                       'median_l_shift': round(median_shift, 1), 'subject_qc': subject_qc,
-                      'masks': f"{len(data['tool_masks'])}/4",
+                      'masks': f"{len(data['tool_masks'])}/4", 'ai_masks_pending': ai_pending(current) or None,
                       'sliders': f"{len(data['written_keys'])}/25", 
                       'best_round': best, 'caps_hint': caps, 'stop_suggested': stop}
             if first:

@@ -338,7 +338,7 @@ return function(commands, h)
         until date.currentTime() - start >= 3
         return {ok = false, problem = problem, old = old}
     end
-    -- Spike: applying masks through a develop preset may make LrC 13.0.1 build AI masks itself (no "Update").
+    -- Applies masks through a develop preset so LrC 13.3+ builds AI masks itself (spike: 13.0.1 does not).
     function commands.masks_preset(args, allowed)
         local catalog, photo = h.findPhoto(args.photo_id, true)
         if type(args.value) ~= 'table' then h.fail('INVALID_ARGUMENT') end
@@ -346,7 +346,8 @@ return function(commands, h)
         local preset = app.addDevelopPresetForPlugin(_PLUGIN, 'Style Match AI parts',
             {MaskGroupBasedCorrections = h.plain(args.value)})
         h.write(catalog, photo, true, allowed, 'Style Match AI parts', function()
-            photo:applyDevelopPreset(preset, _PLUGIN)
+            -- 3rd argument (updateAISettings) exists from LrC 13.3; 13.0.1 ignores it and needs the Update click.
+            photo:applyDevelopPreset(preset, _PLUGIN, true)
         end)
         return {ok = true}
     end

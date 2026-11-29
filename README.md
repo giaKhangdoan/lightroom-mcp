@@ -92,6 +92,7 @@ chỉ yêu cầu vùng `sky` khi cần. Bắt đầu vòng 0 mới chỉ khi ng�
 - Vật thể màu nhạt thật có thể bị nhận nhầm là trung tính; ảnh thiếu bề mặt trung tính có thể cho màu sai.
   Kiểm tra bằng mắt. Nhiều AI mask làm render chậm: 14 mask từng khiến `compare` mất khoảng 34 giây.
 - `mask_range(kind='color'|'luminance', x, y, refine=50)` tạo mask Color/Luminance Range lấy mẫu tại điểm (x, y) trên ảnh, ví dụ sàn hay cột, rồi chỉnh bằng `mask_set`. Kết quả có `at_point` (mức chọn tại điểm) và `selected_pct`; công thức màu đo trên chart, vùng rất tối có thể lệch. Color Range không tách được hai vật cùng màu (sàn và cột gỗ): dùng `within` (gradient linear/radial) để giới hạn vùng. Tool tự hiệu chỉnh độ sáng theo ảnh (Lightroom đo tương đối theo dải sáng của ảnh) và trả về ảnh overlay đỏ của vùng chọn. Đánh giá: `eval/mask_range_eval.py`.
+- `mask_person(parts)` tạo mask People theo bộ phận (facial_skin, eyebrows, body_skin, hair, lips, eye_sclera, iris_pupil, clothes) từ mask Subject. Trên LrC 13.0.1 cần bấm **Update** một lần ở thông báo "Some AI masks need to be updated" (SDK không tự cập nhật được; từ LrC 13.3 plugin áp qua preset để Lightroom tự cập nhật).
 - Mask AI dùng ID; `people` là `UNSUPPORTED`. `add_light` hỗ trợ gradient; toạ độ được chuyển về khung
   cảm biến gốc, phép chuyển với CropAngle khác 0 chưa được kiểm trên LR thật.
 - `style_compare(reference_path, regions=['subject'], detail=false, restart=false, brightness='keep')`

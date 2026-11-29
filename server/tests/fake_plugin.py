@@ -364,7 +364,9 @@ class FakePlugin:
                     time.sleep(10)
                     raise FakeError('NO_DETECTION')
                 ident = str(uuid.uuid4()).upper()
-                masks.append({'CorrectionID': ident, 'kind': args['kind'], 'params': {}})
+                masks.append({'CorrectionID': ident, 'kind': args['kind'], 'params': {}, 'CorrectionMasks': [
+                    {'What': 'Mask/Image', 'MaskSubType': 1, 'MaskDigest': 'D' + ident[:8], 'ModelVersion': 1,
+                     'InputDigest': 'photo', 'MaskName': args['kind'].title() + ' 1'}]})
                 return {'mask_id': ident}
             if cmd == 'mask_set':
                 from lr_style_mcp.server import LOCAL_PARAMS, number_in
