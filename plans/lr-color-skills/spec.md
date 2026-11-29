@@ -143,6 +143,11 @@ Người dùng chấm 5 cặp (`eval/results.md`): cả 5 cặp mắc chung các
 4. Sau cùng chỉnh chủ thể và da cho hợp ảnh đã áp màu: không ám, không bệch, không trắng hồng.
 Lỗi ghét nhất: da/chủ thể ám vàng; da trắng hồng, bệch. Kế đó: ám màu chủ đạo lên toàn ảnh.
 
+Thẻ phong cách (người dùng): tên phong cách; gam màu của phong cách (một phong cách có thể có nhiều biến thể, ví dụ
+Đông Á xanh lá lạnh hoặc cam vàng ấm — nêu biến thể nào khớp ảnh mẫu); màu chủ đạo; gợi ý phối màu. Gợi ý phối màu kiểu
+chung chung dễ gây nhầm, nên phải gắn với bảng tương ứng chi tiết của chính cặp ảnh (vật nào đổi thành màu gì, vì sao).
+Điểm dừng duyệt duy nhất cho xem **cả hai phương án ánh sáng** (ảnh ghép cạnh nhau) để người dùng chọn cùng lúc duyệt thẻ.
+
 ## [NEEDS CLARIFICATION]
 
 - [ ] Ngưỡng QC mới (Δab vùng trung tính, da bệch/hồng, lệch tông chủ thể) — đo trên 5 cặp phase 22 khi lập plan.
