@@ -199,10 +199,10 @@ def current_regions(data):
     return result
 
 
-async def preview(photo):
+async def preview(photo, long_edge=1024):
     global pending_render
     task = asyncio.create_task(bridge.call('render_preview', photo_id=photo['photo_id'],
-                                           long_edge=1024, out_dir=str(TEMP)))
+                                           long_edge=long_edge, out_dir=str(TEMP)))
     try:
         result = await asyncio.shield(task)
     except asyncio.CancelledError:
@@ -1065,7 +1065,7 @@ async def mask_range(kind: str, x: float, y: float, refine: float = 50, within: 
             if found:
                 check_round_limit(found[1])
             path, data = await mask_session(photo, info['catalog_path'], found)
-            render_paths.append(await preview(photo))
+            render_paths.append(await preview(photo, 512))  # probes only need coverage, not detail
             base = load_image(render_paths[-1]).rgb
             h, w = base.shape[:2]
             px, py, r = int(x * (w - 1)), int(y * (h - 1)), max(2, int(.01 * max(h, w)))
@@ -1119,15 +1119,20 @@ async def mask_range(kind: str, x: float, y: float, refine: float = 50, within: 
             try:
                 base_l = srgb_to_lab(base)[..., 0]
                 light = range_sample(lab)[0] if kind == 'color' else lab[0] / 100
+                async def probe(component):
+                    await write(component, True)
+                    render_paths.append(await preview(photo, 512))
+                    after = load_image(render_paths[-1]).rgb
+                    selected = np.clip((1 - luma(after) / np.maximum(luma(base), 1e-4)) / .75, 0, 1)
+                    point = float(selected[max(0, py - r):py + r + 1, max(0, px - r):px + r + 1].mean())
+                    return {'at_point': round(point, 2), 'selected_pct': round(float((selected > .5).mean()) * 100, 1),
+                            'refine': refine_used}, selected
+
+                refine_used = refine
                 for _ in range(3):
                     component = range_component(kind, lab, sx, sy, refine, light)
-                    await write(component, True)
-                    render_paths.append(await preview(photo))
-                    after = load_image(render_paths[-1]).rgb
-                    selected_map = np.clip((1 - luma(after) / np.maximum(luma(base), 1e-4)) / .75, 0, 1)
-                    at_point = float(selected_map[max(0, py - r):py + r + 1, max(0, px - r):px + r + 1].mean())
-                    result = {'at_point': round(at_point, 2),
-                              'selected_pct': round(float((selected_map > .5).mean()) * 100, 1)}
+                    result, selected_map = await probe(component)
+                    at_point = result['at_point']
                     if best is None or at_point > best[1]['at_point']:
                         best = (component, result, selected_map)
                     if at_point >= .6 or not (selected_map > .5).any():
@@ -1140,6 +1145,14 @@ async def mask_range(kind: str, x: float, y: float, refine: float = 50, within: 
                     else:
                         # Luminance Range follows the photo's brightness ranking more than L*: shift by rank gap.
                         light = float(np.clip(light + (base_l < lab[0]).mean() - (base_l < realised).mean(), .02, 1))
+                if kind == 'color' and best[1]['at_point'] >= .6 and best[1]['selected_pct'] > 30:
+                    # Same-colour areas merge at the default refine; keep a narrower mask if the point still holds.
+                    refine_used = max(refine * .5, 5)
+                    narrow = range_component(kind, lab, sx, sy, refine_used,
+                                             float(best[0]['CorrectionRangeMask']['PointModels'][0].split()[0]))
+                    result, narrow_map = await probe(narrow)
+                    if result['at_point'] >= .6:
+                        best = (narrow, result, narrow_map)
                 component, coverage, selected_map = best
                 await write(component, False)
             except BaseException:
