@@ -26,7 +26,20 @@ def brief(value):
     return value
 
 
+async def dump():
+    """Read-only: dump the masks already on the selected photo (make the People part mask by hand first)."""
+    photo = await app.selected()
+    masks = (await app.bridge.call('get_settings', photo_id=photo['photo_id'])).get('MaskGroupBasedCorrections') or []
+    (OUT / 'people_manual.json').write_text(json.dumps(masks, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(photo.get('file_name'), '- masks:', len(masks), '-> spike/out/people_manual.json', flush=True)
+    for m in masks:
+        print(json.dumps(brief(m), ensure_ascii=False)[:2500], flush=True)
+    await app.bridge.close()
+
+
 async def main():
+    if sys.argv[1:] == ['dump']:
+        return await dump()
     if os.environ.get('LRSM_TEST_ALLOW_WRITES') != '1':
         sys.exit('Set LRSM_TEST_ALLOW_WRITES=1')
     info = await app.bridge.call('ping')
