@@ -102,3 +102,7 @@ E2E Codex (plugin 0.5.16): server trong sandbox của Codex không gửi đượ
 phải bấm tay; chỉnh riêng da mặt (Temp −6, Tint +3) và môi (Tint +7, Sat +3). Lần E2E trước Codex dùng mask chủ thể
 cho da → rulebook giờ bắt buộc mask bộ phận cho yêu cầu về da/mặt/môi/tóc/áo.
 
+
+### ref_pairs.json (phase 22)
+
+Khoá 2026-11-29 trước mọi chỉnh hằng số: p1, p2 tune; p3, p4, p5 score (xem eval/ref_pairs.json).
