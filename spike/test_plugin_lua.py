@@ -561,7 +561,7 @@ def test_ai_mask_controller_commands(tmp_path):
             args.photo_id = 'a'
             return bridge.dispatch({id = 1, token = 'test-uuidtest-uuid', cmd = cmd, args = args})
         end
-        assert(request('mask_create', {kind = 'people'}).error.code == 'UNSUPPORTED')
+        assert(request('mask_create', {kind = 'objects'}).error.code == 'UNSUPPORTED')
         assert(request('mask_create', {kind = 'subject'}).result.mask_id == 'new')
         assert(request('mask_list', {}).result.masks[1].kind == 'subject')
         local before = calls
@@ -658,7 +658,7 @@ def test_mask_readback_tolerance_and_failed_delete(tmp_path):
 def test_plugin_manifest_version():
     lua = runtime()
     info = lua.execute((PLUGIN / 'Info.lua').read_text(encoding='utf-8'))
-    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 12)
+    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 13)
 
 
 def test_local_probe_restores_after_controller_error(tmp_path):

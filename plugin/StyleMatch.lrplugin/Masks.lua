@@ -59,7 +59,8 @@ return function(commands, h)
         return {masks = masks}
     end
     function commands.mask_create(args, allowed)
-        if args.kind ~= 'subject' and args.kind ~= 'sky' and args.kind ~= 'background' then
+        -- 'people' is probed by spike/people_spike.py: LR may ask the user to pick a person first.
+        if args.kind ~= 'subject' and args.kind ~= 'sky' and args.kind ~= 'background' and args.kind ~= 'people' then
             h.fail('UNSUPPORTED', 'Unsupported AI mask kind')
         end
         selected(args, allowed)
