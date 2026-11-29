@@ -85,4 +85,8 @@ mode 0 cộng, mode 1 + MaskValue 0 trừ; giao = trừ vùng đảo. Point Colo
 Đánh giá `eval/mask_range_eval.py` (9 ảnh, 81 mask): trước hiệu chỉnh mask màu trúng điểm 28/54, độ sáng 12/27; sau
 hiệu chỉnh trên 2 ảnh tối khó nhất (d14_1, p10): màu 8/10, độ sáng 6/6, `within` 2/2; revert 100%. Plugin 0.5.12 thêm
 dải cổng dự phòng (Windows giữ 58718–58817 sau khi khởi động lại).
+Point Color (spike/point_range_spike.py, chart): ghi được; SatRange/LumRange chọn đúng chroma/độ sáng, nhưng quét
+HueRange hoặc SrcHue 0→1 chỉ dời vùng chọn trong cung đỏ→vàng (h0°–h100°), chưa chọn được xanh lá/lam/tím → thang hue
+của Adobe chưa giải xong. Không đưa Point Color vào tool; dùng HSL (toàn ảnh) và `mask_range` + `mask_set` (từng vật).
+Tự thu hẹp refine (×0,5) trên d14_1 làm điểm mẫu yếu đi nên không được giữ; đổi ×0,65; ảnh một tông dùng `within`.
 

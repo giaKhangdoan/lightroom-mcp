@@ -1147,7 +1147,7 @@ async def mask_range(kind: str, x: float, y: float, refine: float = 50, within: 
                         light = float(np.clip(light + (base_l < lab[0]).mean() - (base_l < realised).mean(), .02, 1))
                 if kind == 'color' and best[1]['at_point'] >= .6 and best[1]['selected_pct'] > 30:
                     # Same-colour areas merge at the default refine; keep a narrower mask if the point still holds.
-                    refine_used = max(refine * .5, 5)
+                    refine_used = max(refine * .65, 5)
                     narrow = range_component(kind, lab, sx, sy, refine_used,
                                              float(best[0]['CorrectionRangeMask']['PointModels'][0].split()[0]))
                     result, narrow_map = await probe(narrow)
