@@ -64,9 +64,9 @@ by halves. If a user says "no visible change", double the last moves.
   bright patches). Same-colour objects merge; limit with `within` (linear/radial). Look at the returned red
   overlay before using `mask_set` on it.
 - Subject parts: `mask_person(parts)` creates Lightroom People part masks (facial_skin, eyebrows, body_skin, hair,
-  lips, eye_sclera, iris_pupil, clothes) and returns their ids for `mask_set`. On LrC 13.0.1 they take effect only
-  after the user clicks "Update" on "Some AI masks need to be updated": set the part masks, then ask the user once
-  and compare (`ai_masks_pending` in style_compare). Prefer part masks over the whole `subject`, e.g. facial_skin
+  lips, eye_sclera, iris_pupil, clothes) and returns their ids for `mask_set`. The server presses Ctrl+Alt+U
+  (Update AI Settings) so LrC 13.0.1 builds them; if `ai_masks_pending` stays > 0, ask the user to press Ctrl+Alt+U
+  in Lightroom once, then compare. Prefer part masks over the whole `subject`, e.g. facial_skin
   for a yellow cast on skin; `mask_range` with a radial `within` is the fallback.
 
 ## See the images

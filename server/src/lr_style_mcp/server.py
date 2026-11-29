@@ -10,6 +10,7 @@ import zipfile
 import threading
 import anyio
 import tempfile
+import sys
 import time
 from dataclasses import asdict
 from io import BytesIO
@@ -1205,11 +1206,44 @@ def ai_pending(settings):
                if part.get('What') == 'Mask/Image' and not part.get('MaskDigest'))
 
 
+def press_update_ai_settings():
+    """Ctrl+Alt+U = Update AI Settings (LrC 13.0.1 has no SDK call for it). Keys are sent only when the Lightroom
+    window really is in front, so they can never land in another app. Returns whether they were sent."""
+    if sys.platform != 'win32':
+        return False
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    found = []
+
+    def visit(hwnd, _):
+        length = user32.GetWindowTextLengthW(hwnd)
+        title = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, title, length + 1)
+        if user32.IsWindowVisible(hwnd) and 'Lightroom Classic' in title.value:
+            found.append(hwnd)
+        return True
+    user32.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(visit), 0)
+    if not found:
+        return False
+    user32.keybd_event(0x12, 0, 0, 0)  # a key event lets this process take the foreground
+    user32.keybd_event(0x12, 0, 2, 0)
+    user32.SetForegroundWindow(found[0])
+    time.sleep(.3)
+    if user32.GetForegroundWindow() != found[0]:
+        return False
+    for key in (0x11, 0x12, 0x55):  # Ctrl, Alt, U
+        user32.keybd_event(key, 0, 0, 0)
+    for key in (0x55, 0x12, 0x11):
+        user32.keybd_event(key, 0, 2, 0)
+    return True
+
+
 @server.tool()
 async def mask_person(parts: list[str]) -> dict:
     """Create Lightroom People part masks for the main person: facial_skin, eyebrows, body_skin, hair, lips,
-    eye_sclera, iris_pupil, clothes. Returns {part: mask_id}; set each with mask_set. On LrC 13.0.1 Lightroom
-    builds them only after the user clicks "Update" on "Some AI masks need to be updated": ask once, then compare."""
+    eye_sclera, iris_pupil, clothes. Returns {part: mask_id}; set each with mask_set. The server presses
+    Ctrl+Alt+U (Update AI Settings) in Lightroom; if ai_masks_pending stays > 0, ask the user to press it once."""
     if (not isinstance(parts, list) or not parts or len(set(parts)) != len(parts)
             or any(part not in PERSON_PARTS for part in parts)):
         return error(BridgeError('INVALID_ARGUMENT', 'parts: ' + ', '.join(PERSON_PARTS)))
@@ -1274,6 +1308,15 @@ async def mask_person(parts: list[str]) -> dict:
             data['last_written_settings'] = await stable_settings(photo['photo_id'], before)
             save_session(path, data)
             pending = ai_pending(data['last_written_settings'])
+            if pending and await asyncio.to_thread(press_update_ai_settings):
+                for _ in range(30):  # AI part masks take a few seconds each
+                    await asyncio.sleep(1)
+                    settings = await bridge.call('get_settings', photo_id=photo['photo_id'])
+                    pending = ai_pending(settings)
+                    if not pending:
+                        break
+                data['last_written_settings'] = await stable_settings(photo['photo_id'])
+                save_session(path, data)
             return {'masks': ids, 'ai_masks_pending': pending,
                     'hint': 'Ask the user to click "Update" on "Some AI masks need to be updated" in Lightroom, '
                             'then compare.' if pending else None}

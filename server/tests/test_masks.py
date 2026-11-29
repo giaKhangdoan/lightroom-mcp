@@ -631,8 +631,10 @@ def test_mask_person_builds_people_parts_from_subject(backend, monkeypatch):
         assert (await app.mask_person(['nose']))['error']['code'] == 'INVALID_ARGUMENT'
         assert (await app.mask_person([]))['error']['code'] == 'INVALID_ARGUMENT'
         original = copy.deepcopy(backend.settings.get('MaskGroupBasedCorrections', []))
+        monkeypatch.setattr(app, 'press_update_ai_settings', lambda: False)  # LR window not in front
         result = await app.mask_person(['facial_skin', 'lips'])
         assert set(result['masks']) == {'facial_skin', 'lips'} and result['ai_masks_pending'] == 2, result
+        assert 'Update' in result['hint']
         masks = backend.settings['MaskGroupBasedCorrections']
         parts = [m['CorrectionMasks'][0] for m in masks if m['CorrectionID'] in result['masks'].values()]
         # People parts: subject's image component, no digest (LR rebuilds it), category per part.
@@ -642,6 +644,16 @@ def test_mask_person_builds_people_parts_from_subject(backend, monkeypatch):
         assert not (await app.mask_set(result['masks']['lips'], {'Saturation': -20})).get('error')
         assert (await app.revert_last(confirm=True))['masks_restored'] == '100%'
         assert backend.settings.get('MaskGroupBasedCorrections', []) == original
+
+        def update():  # what Ctrl+Alt+U makes LR do: build every pending AI part
+            for entry in backend.settings.get('MaskGroupBasedCorrections', []):
+                for part in entry.get('CorrectionMasks') or []:
+                    part.setdefault('MaskDigest', 'built')
+            return True
+        monkeypatch.setattr(app, 'press_update_ai_settings', update)
+        result = await app.mask_person(['hair'])
+        assert result['ai_masks_pending'] == 0 and result['hint'] is None, result
+        assert (await app.revert_last(confirm=True))['masks_restored'] == '100%'
         await app.bridge.close()
     asyncio.run(check())
 
@@ -658,10 +670,10 @@ def test_real_mask_person():
             print('mask_person:', result, flush=True)
             made = 'masks' in result
             assert made, result
+            assert result['ai_masks_pending'] == 0, 'Ctrl+Alt+U did not reach Lightroom'
             for part, ident in result['masks'].items():
                 assert not (await app.mask_set(ident, {'Exposure': -1})).get('error'), part
-            input('Bấm "Update" ở thông báo "Some AI masks need to be updated" trong Lightroom, đợi xong; kiểm tra da '
-                  'mặt, môi, tóc, áo đều tối đi. Nhấn Enter: ')
+            input('Kiểm tra da mặt, môi, tóc, áo đều tối đi (không cần bấm Update). Nhấn Enter: ')
             settings = await app.bridge.call('get_settings', photo_id=(await app.selected())['photo_id'])
             print('ai_masks_pending after Update:', app.ai_pending(settings), flush=True)
             assert app.ai_pending(settings) == 0
