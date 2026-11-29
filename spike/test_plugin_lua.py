@@ -95,7 +95,8 @@ def stubbed_runtime(tmp_path):
             LrTasks = tasks,
             LrDate = { currentTime = function() return now end },
             LrSocket = { bind = function(options)
-                if occupied and options.port == 58790 then
+                if (occupied and options.port == 58790)
+                    or (excluded and options.port >= 58718 and options.port <= 58817) then
                     options.onError(nil, 'failed to open')
                 elseif late_failure and options.port == 58790 then
                     pending[#pending + 1] = { at = now + 2.2,
@@ -134,6 +135,16 @@ def test_fallback_ports(tmp_path):
     lua.globals().scheduled(lua.table())
     config = json.loads((tmp_path / "lr-style-mcp" / "bridge.json").read_text(encoding="utf-8"))
     assert (config["recv_port"], config["send_port"]) == (58792, 58793)
+
+
+def test_ports_outside_windows_excluded_range(tmp_path):
+    # Real machine 2026-11-29: Windows reserved 58718-58817, so all six default pairs failed.
+    lua = stubbed_runtime(tmp_path)
+    lua.globals().excluded = True
+    lua.execute((PLUGIN / "Init.lua").read_text(encoding="utf-8"))
+    lua.globals().scheduled(lua.table())
+    config = json.loads((tmp_path / "lr-style-mcp" / "bridge.json").read_text(encoding="utf-8"))
+    assert (config["recv_port"], config["send_port"]) == (47790, 47791)
 
 
 def test_late_bind_failure_rewrites_config(tmp_path):
@@ -647,7 +658,7 @@ def test_mask_readback_tolerance_and_failed_delete(tmp_path):
 def test_plugin_manifest_version():
     lua = runtime()
     info = lua.execute((PLUGIN / 'Info.lua').read_text(encoding='utf-8'))
-    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 11)
+    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 12)
 
 
 def test_local_probe_restores_after_controller_error(tmp_path):

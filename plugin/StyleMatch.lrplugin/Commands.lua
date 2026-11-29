@@ -94,7 +94,7 @@ local function write(catalog, photo, checkTarget, allowed, name, fn)
 end
 
 function commands.ping(_, allowed)
-    return { lr_version = app.versionTable(), plugin_version = '0.5.11',
+    return { lr_version = app.versionTable(), plugin_version = '0.5.12',
         has_mask_api = type(controller.getAllMasks) == 'function'
             and type(controller.createNewMask) == 'function',
         catalog_path = app.activeCatalog():getPath(), catalog_allowed = allowed(), keys = keyTable }

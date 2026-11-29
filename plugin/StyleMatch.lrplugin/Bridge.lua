@@ -180,11 +180,15 @@ function bridge.start()
         local function close(side)
             if state[side] then pcall(function() state[side]:close() end); state[side] = nil end
         end
+        -- Windows can reserve whole port blocks (Hyper-V/WSL "excluded port ranges", seen 58718-58817 after a
+        -- reboot), so after the 6 default pairs try ranges below the dynamic range 49152+.
+        local bases = { 58790, 47790, 41790, 35790 }
         local function bindPair(firstOffset)
-          for offset = firstOffset, 5 do
+          for offset = firstOffset, #bases * 6 - 1 do
             state.reqGen, state.sendGen = state.reqGen + 1, state.sendGen + 1
             close('receiver'); close('sender')
-            state.recvPort, state.sendPort = 58790 + offset * 2, 58791 + offset * 2
+            local base = bases[math.floor(offset / 6) + 1] + (offset % 6) * 2
+            state.recvPort, state.sendPort = base, base + 1
             state.pairFailed = nil
             state.reqRebind, state.sendRebind = false, false
             state.reqReconnect, state.sendReconnect, state.sendConnected = false, false, false
@@ -200,7 +204,7 @@ function bridge.start()
             if not state.pairFailed and state.receiver and state.sender then
                 state.offset = offset
                 write(paths.child(directory, 'bridge.json'), json.encode({ recv_port = state.recvPort,
-                    send_port = state.sendPort, token = token, plugin_version = '0.5.11',
+                    send_port = state.sendPort, token = token, plugin_version = '0.5.12',
                     started_at = os.time() }))
                 return true
             end
