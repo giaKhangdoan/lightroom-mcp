@@ -59,6 +59,9 @@ by halves. If a user says "no visible change", double the last moves.
   Channel curves give tonal split toning (Blue up in shadows = cool shadows).
 - Masks: `mask_set` params Exposure, Contrast, Highlights, Shadows, Temp, Tint, Saturation, Clarity, Dehaze, Hue,
   Whites, Blacks, Texture, Amount; `add_light` gradients. Max four tool masks.
+- `mask_range(kind, x, y, refine, within)`: Color/Luminance Range mask sampled at a point (a floor, a wall,
+  bright patches). Same-colour objects merge; limit with `within` (linear/radial). Look at the returned red
+  overlay before using `mask_set` on it.
 
 ## See the images
 

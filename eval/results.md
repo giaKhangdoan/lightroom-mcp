@@ -76,3 +76,13 @@ sau khi chạy đánh giá. Mẫu 5 cặp chấm điểm nhỏ; một cặp làm
 - Còn lại: Point Color chỉ làm được qua computer-use (lần 3); chỉnh màu một vật làm ám vàng chủ thể (lần 3, chưa rõ
   nguyên nhân); quy trình theo spec `plans/lr-color-skills/` (bộ skill) để sau.
 
+### mask_range (hướng B, 2026-11-29)
+
+Spike trên LrC 13.0.1: ghi được Point Color (toàn ảnh, trong mask) và tạo Range mask từ đầu qua SDK. Color Range
+(PointModels) giải trên chart: c1 ≈ 0,0119·L − 0,078, c2 ≈ 0,535 + 0,0107·a, c3 ≈ 0,458 + 0,0108·b; LumRange ≈ L/100
+trên chart nhưng Lightroom đo tương đối theo dải sáng của ảnh → tool đo vùng thực chọn rồi hiệu chỉnh. Ghép mask:
+mode 0 cộng, mode 1 + MaskValue 0 trừ; giao = trừ vùng đảo. Point Color: ghi được nhưng chưa giải được SrcHue.
+Đánh giá `eval/mask_range_eval.py` (9 ảnh, 81 mask): trước hiệu chỉnh mask màu trúng điểm 28/54, độ sáng 12/27; sau
+hiệu chỉnh trên 2 ảnh tối khó nhất (d14_1, p10): màu 8/10, độ sáng 6/6, `within` 2/2; revert 100%. Plugin 0.5.12 thêm
+dải cổng dự phòng (Windows giữ 58718–58817 sau khi khởi động lại).
+
