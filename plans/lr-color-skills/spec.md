@@ -1,7 +1,7 @@
 # Spec: bộ skill phối màu tự động cho Codex (lr-color-skills)
 
 **Date:** 2026-11-28
-**Status:** Draft
+**Status:** Draft (cập nhật 2026-11-29 sau phase 22)
 
 ---
 
@@ -24,6 +24,15 @@
 
 - **[P2]** Là người chỉnh ảnh, tôi muốn Codex dùng được Point Color và Range Mask theo màu/độ sáng để xử lý từng màu, từng vùng (sàn đất, cột, vùng sáng chói).
   Accepted when: spike trên LrC 13.0.1 kết luận ghi được hay không; nếu được, có tool và skill dùng chúng trong E2E.
+
+- **[P1]** Là người chỉnh ảnh, tôi muốn Codex so từng chi tiết của ảnh mẫu với chi tiết tương ứng của ảnh cần chỉnh (cột, sàn, tường, cây, trời, chủ thể, da, áo, ánh sáng) trước khi chỉnh, để chỉ đổi những gì hợp với tổng thể, thay vì áp một lớp màu lên cả ảnh như preset.
+  Accepted when: báo cáo vòng 0 có bảng tương ứng chi tiết; trên 5 cặp đánh giá không cặp nào bị "ám màu chủ đạo của mẫu lên toàn ảnh" theo người dùng chấm.
+
+- **[P1]** Là người chỉnh ảnh, tôi muốn chủ thể hài hoà với tổng thể nhưng da vẫn tự nhiên: khử ám không làm da trắng hồng/bệch; môi, mắt, tóc chỉnh riêng khi cần.
+  Accepted when: 0/5 cặp "chủ thể kỳ" hoặc "chủ thể lệch tông so với tổng thể"; cờ QC da (bệch, hồng giả) tắt ở kết quả cuối.
+
+- **[P2]** Là người chỉnh ảnh, tôi muốn Codex nhận ra ảnh cần cân bằng (nghiêng) hoặc crop và đề xuất/sửa trước khi chỉnh màu.
+  Accepted when: trên 3 ảnh nghiêng thử, Codex phát hiện độ nghiêng sai số ≤ 0,5° và sửa bằng CropAngle/Upright; crop bố cục chỉ áp sau khi người dùng duyệt.
 
 - **[P3]** _(ngoài phạm vi)_ đồng bộ một bộ ảnh, tạo preset/profile, export.
 
@@ -67,6 +76,13 @@
     - xác định LrC 13.0.1 SDK có ghi được Point Color (toàn ảnh và trong mask) và tạo được Range Mask màu/độ sáng không;
     - nếu được thì thêm tool và cập nhật skill.
 
+11. **FR-11 — Bảng tương ứng chi tiết (phase 22):** trước khi ghi, `lr-style-copy` lập bảng: chi tiết | có ở mẫu? | có ở ảnh cần chỉnh? | màu mẫu (đo + mô tả) | màu hiện tại | quyết định (khớp / điều chỉnh cho hợp / giữ / bỏ qua) | lý do (vai trò trong thẻ phong cách). Chi tiết có ở mẫu mà ảnh cần chỉnh không có thì không áp; chi tiết chỉ ảnh cần chỉnh có thì chọn màu hợp thẻ phong cách. Server hỗ trợ bằng số đo theo vùng/chi tiết (mask AI, `mask_range`, `mask_person`) thay vì chỉ toàn ảnh. Mỗi vòng đối chiếu lại bảng.
+12. **FR-12 — Chống ám màu chủ đạo:** lớp chỉnh toàn ảnh chỉ mang phần chung (ánh sáng, không khí, tương phản); màu riêng của chi tiết đi qua mask. QC: các vùng gần trung tính của ảnh cần chỉnh (áo trắng, nón, tường sáng) không bị dịch sắc độ quá ngưỡng (đề xuất Δab > 6) trừ khi thẻ phong cách yêu cầu.
+13. **FR-13 — Da an toàn và bộ phận:** công thức khử ám da kéo hue về 45–55° và giảm trục ám, giữ chroma ≥ lúc đầu − 20% và L không tăng quá +4 (chống bệch, hồng giả); môi/mắt/tóc/áo chỉnh riêng bằng `mask_person` (đã có; `mask_range` + `within` khi Lightroom không nhận ra người). Cờ QC: `skin_pale`, `skin_pink`.
+14. **FR-14 — Ánh sáng hợp tổng thể:** đo và so quan hệ sáng của mẫu (chủ thể ↔ nền, vùng sáng/bóng, hướng sáng) với ảnh cần chỉnh; chỉnh bằng mask (chủ thể, nền, gradient) để quan hệ khớp mà không đổi Exposure toàn ảnh; báo lệch trong `style_compare`.
+15. **FR-15 — Crop và cân bằng:** server đo độ nghiêng (đường thẳng đứng/chân trời, numpy), Codex xác nhận bằng mắt; sửa bằng `CropAngle` hoặc Upright Level/Auto qua plugin **trước vòng 0**; crop bố cục chỉ đề xuất, áp khi người dùng duyệt.
+16. **FR-16 — QC chủ thể ↔ tổng thể:** `style_compare` báo độ lệch sắc độ của chủ thể so với độ dịch chung của ảnh (chủ thể bị kéo khác hướng tổng thể = "lệch tông"), cờ `subject_offtone`.
+
 ---
 
 ## Non-Functional Requirements
@@ -94,7 +110,7 @@
 
 ## Out of Scope
 
-- Đồng bộ màu một bộ nhiều ảnh, preset/profile, export, crop/xoay, healing, Lens Blur, Generative Remove.
+- Đồng bộ màu một bộ nhiều ảnh, preset/profile, export, healing, Lens Blur, Generative Remove. (Crop/xoay đã chuyển vào FR-15.)
 - Viết lại kho kiến thức `docs/color-knowledge/` (chỉ trích ý và trỏ tới).
 - Đổi thuật toán ảnh đích / `style_draft` (trừ khi E2E chỉ ra là nguyên nhân chính).
 
@@ -109,7 +125,20 @@
 
 ---
 
+## Phát hiện phase 22 (2026-11-29) — nguồn cho FR-11…16
+
+Người dùng chấm 5 cặp (`eval/results.md`): cả 5 cặp mắc chung các lỗi, p2 nặng nhất (chủ thể kỳ, da tím/hồng bệch, 147 phút).
+- Áp màu tổng thể như preset; màu chiếm diện tích lớn của mẫu (tường vàng/xanh rêu) ám lên cả ảnh, như vẫn kéo về trung vị.
+- Không so từng chi tiết mẫu ↔ ảnh cần chỉnh; không phân biệt chi tiết có/không có ở mỗi ảnh.
+- Chủ thể lệch tông so với tổng thể; khử ám da làm da trắng hồng/bệch; môi, mắt, tóc chưa chỉnh riêng.
+- Ánh sáng chưa chỉnh cho hợp tổng thể; không nhận ra ảnh cần crop/cân bằng.
+- Codex có xem ảnh nhưng vẫn giống chỉnh theo quy trình hơn là hiểu lệch ở đâu.
+- Đã có công cụ: `mask_range` (+ `within`), `mask_person` (bộ phận người, tự Update), Calibration, Tone Curve, ảnh đích mạnh, `subject_qc`.
+
 ## [NEEDS CLARIFICATION]
+
+- [ ] Ngưỡng QC mới (Δab vùng trung tính, da bệch/hồng, lệch tông chủ thể) — đo trên 5 cặp phase 22 khi lập plan.
+- [ ] Bảng tương ứng chi tiết do Codex tự lập bằng mắt + số đo, hay server tự tách chi tiết (mask AI/range) rồi Codex xác nhận.
 
 - [ ] Ngưỡng đạt: đề xuất 5 cặp ≥ 4/5, 0/5 chủ thể tối/mờ/kỳ, ≤ 10 phút không tính chờ duyệt — người dùng chưa xác nhận.
 - [ ] Ngưỡng cờ `subject_darker` / `subject_softer` (đề xuất: L trung vị chủ thể giảm > 3; tương phản cục bộ giảm > 15%) — chốt khi lập plan, đo trên ảnh thật.
