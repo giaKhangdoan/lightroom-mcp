@@ -351,4 +351,12 @@ return function(commands, h)
         end)
         return {ok = true}
     end
+    -- Ctrl+Alt+U (Update AI Settings) sent by a fixed script beside the plugin, with Lightroom's privileges.
+    function commands.ai_update()
+        local paths = import 'LrPathUtils'
+        local script = paths.child(_PLUGIN.path, 'UpdateAI.ps1')
+        local code = tasks.execute('powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass '
+            .. '-WindowStyle Hidden -File "' .. script .. '"')
+        return {sent = code == 0, code = code}
+    end
 end

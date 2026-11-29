@@ -1321,7 +1321,15 @@ async def mask_person(parts: list[str]) -> dict:
             data['last_written_settings'] = await stable_settings(photo['photo_id'], before)
             save_session(path, data)
             pending = ai_pending(data['last_written_settings'])
-            if pending and await asyncio.to_thread(press_update_ai_settings):
+            sent = None
+            if pending:
+                # The plugin runs with Lightroom's privileges; a sandboxed server may not send it input (UIPI).
+                try:
+                    sent = (await bridge.call('ai_update', timeout=30)).get('sent')
+                except BridgeError:
+                    sent = False
+                sent = sent or await asyncio.to_thread(press_update_ai_settings)
+            if sent:
                 for _ in range(30):  # AI part masks take a few seconds each
                     await asyncio.sleep(1)
                     settings = await bridge.call('get_settings', photo_id=photo['photo_id'])
