@@ -3,5 +3,5 @@
   {"id": "p2", "reference": "E:/lr-test/refs/13.jpg", "photo": "d14_2.jpg", "split": "tune", "has_person": true},
   {"id": "p3", "reference": "E:/lr-test/refs/14.jpg", "photo": "p08_7.jpg", "split": "score", "has_person": true},
   {"id": "p4", "reference": "E:/lr-test/refs/13.jpg", "photo": "d14_13.jpg", "split": "score", "has_person": true},
-  {"id": "p5", "reference": "E:/lr-test/refs/IMG_6431.png", "photo": "p09_IMG_6420.jpg", "split": "score", "has_person": true}
+  {"id": "p5", "reference": "E:/lr-test/refs/IMG_6431.png", "photo": "p09_IMG_6420.png", "split": "score", "has_person": true}
 ]

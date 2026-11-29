@@ -106,3 +106,35 @@ cho da → rulebook giờ bắt buộc mask bộ phận cho yêu cầu về da/m
 ### ref_pairs.json (phase 22)
 
 Khoá 2026-11-29 trước mọi chỉnh hằng số: p1, p2 tune; p3, p4, p5 score (xem eval/ref_pairs.json).
+
+### ref-style (phase 22)
+
+| cặp | split | vòng | phút | chroma_de mỗi vòng | hue da đầu→cuối | da đạt | slider | mask | góp ý | trạng thái |
+|---|---|---|---|---|---|---|---|---|---|---|
+| p1 | tune | 8 | 10.9 | 2.9 1.9 1.9 3.3 2.5 2.4 2.4 2.5 | 56→59 | đạt | 17 | 4 | có | reverted |
+| p2 | tune | 32 | 146.7 | 6.9 5.5 5.5 4.9 4.1 4.1 4.1 4.1 4.1 3.8 3.9 5.2 5.1 4.1 4.1 4.1 5.2 5.2 5.2 4.7 4.7 5.5 5.5 4.5 4.5 4.5 4.5 4.3 4.1 4.1 4.1 4.1 | 51→58 | đạt | 23 | 4 | có | reverted |
+| p3 | score | 12 | 7.1 | 5.0 5.0 5.0 4.6 4.7 4.8 4.8 5.4 5.1 4.9 4.9 4.9 | 56→58 | đạt | 5 | 3 | không | reverted |
+| p4 | score | 9 | 7.4 | 0.2 0.2 1.3 1.5 0.9 1.0 1.0 0.7 0.7 | 64→66 | đạt | 10 | 2 | không | reverted |
+| p5 | score | chưa chạy | | | | | | | | |
+
+### Phase 22 — chấm của người dùng (2026-11-29)
+
+| cặp | kết quả | ghi chú |
+|---|---|---|
+| p1 (tune) | tạm ổn | lỗi ánh sáng, các lỗi giống p2 nhưng nhẹ hơn |
+| p2 (tune) | không đạt, **chủ thể kỳ** | góp ý lần 2: da ám tím/hồng, bệch; lần 3 sửa riêng đỡ hơn nhưng chủ thể lệch tông so với tổng thể; 32 vòng, 147 phút (vượt 10 phút); Lightroom không nhận ra người trong ảnh (mask People không dùng được) |
+| p3 (score) | tạm ổn | lỗi ánh sáng, lỗi giống p2 nhẹ hơn |
+| p4 (score) | không khác biệt | ảnh mẫu và ảnh cần chỉnh gần như cùng tông (chroma_de 0,2 ngay từ đầu) → cặp không kiểm được gì |
+| p5 (score) | tạm ổn, chủ thể chưa tự nhiên | style_compare lỗi SELECTION_FAILED nên Codex dùng match_style/compare cũ; không có phiên style (không vào bảng) |
+
+Tiêu chí phase 22 (≥ 4/5 đạt, 0/5 chủ thể kỳ, ≤ 10 phút) **chưa đạt**. Nguyên nhân theo nhóm, từ nhận xét người dùng:
+- Áp màu tổng thể như preset: màu chiếm diện tích lớn của ảnh mẫu (tường vàng/xanh rêu) ám lên cả ảnh, gần như vẫn kéo về
+  "trung vị"; chưa tinh chỉnh từng chi tiết.
+- Thiếu phân tích tương ứng từng chi tiết: màu cột/sàn/tường trong mẫu là do thẻ phong cách; chi tiết tương ứng trong ảnh
+  cần chỉnh đang màu gì, đổi thì có hợp tổng thể không; chi tiết có ở mẫu mà ảnh cần chỉnh không có (và ngược lại).
+- Chủ thể so với tổng thể: chủ thể lệch tông, da bị kéo trắng hồng/bệch khi "bớt ám"; môi, mắt, tóc chưa chỉnh riêng.
+- Ánh sáng chưa chỉnh cho hợp tổng thể; chưa phân tích crop/cân bằng (thẳng hình) khi ảnh cần.
+- Codex có xem ảnh nhưng vẫn giống chỉnh theo quy trình hơn là nhìn và hiểu lệch ở đâu → khớp với spec bộ skill
+  `plans/lr-color-skills/spec.md` (để sau) cần mở rộng.
+- Lỗi phụ: SELECTION_FAILED khi chuyển sang ảnh mẫu (p5); p4 chọn cặp quá giống nhau.
+
