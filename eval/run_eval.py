@@ -360,14 +360,63 @@ async def draft(pairs, root=EVAL):
         await app.bridge.close()
 
 
+def ref_style_summary(root=EVAL, sessions=None):
+    """Phase 22: per-pair table from the style sessions (rounds, minutes, chroma_de, skin, masks); no LR needed."""
+    import hashlib
+    pairs = read(root / 'ref_pairs.json')
+    folder = Path(sessions) if sessions else session.directory()
+    found = []
+    for path in folder.glob('*.json'):
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if data.get('style'):
+            found.append(data)
+    lines = ['', '### ref-style (phase 22)', '',
+             '| cặp | split | vòng | phút | chroma_de mỗi vòng | hue da đầu→cuối | da đạt | slider | mask | góp ý | trạng thái |',
+             '|---|---|---|---|---|---|---|---|---|---|---|']
+    for pair in pairs:
+        with open(pair['reference'], 'rb') as stream:
+            sha = hashlib.file_digest(stream, 'sha1').hexdigest()
+        runs = [d for d in found if d['style'].get('ref_sha1') == sha
+                and d.get('file_name') == Path(pair['photo']).name]
+        if not runs:
+            lines.append(f"| {pair['id']} | {pair['split']} | chưa chạy | | | | | | | | |")
+            continue
+        data = max(runs, key=lambda d: d['style'].get('started_at', 0))
+        style, rounds = data['style'], data['style'].get('rounds') or []
+        minutes = (rounds[-1]['t'] - style['started_at']) / 60 if rounds else 0
+        de = ' '.join(f"{r['chroma_de']['all']:.1f}" for r in rounds if isinstance(r.get('chroma_de'), dict))
+        hues = [r.get('skin_hue') for r in rounds if r.get('skin_hue') is not None]
+        hue = f'{hues[0]:.0f}→{hues[-1]:.0f}' if hues else '–'
+        skin = '–' if not rounds or rounds[-1].get('skin_ok') is None else ('đạt' if rounds[-1]['skin_ok'] else 'KHÔNG')
+        lines.append(f"| {pair['id']} | {pair['split']} | {len(rounds)} | {minutes:.1f} | {de} | {hue} | {skin} | "
+                     f"{len(data.get('written_keys', []))} | {len(data.get('tool_masks', []))} | "
+                     f"{'có' if style.get('stage', 1) > 1 else 'không'} | {data.get('status')} |")
+    path = root / 'results.md'
+    text = path.read_text(encoding='utf-8') if path.exists() else ''
+    marker = '\n### ref-style (phase 22)\n'
+    if marker in text:  # replace the previous table, keep whatever follows it
+        head, rest = text.split(marker, 1)
+        tail = rest.split('\n### ', 1)
+        text = head.rstrip('\n') + ('\n### ' + tail[1] if len(tail) > 1 else '')
+    path.write_text(text.rstrip('\n') + '\n' + '\n'.join(lines) + '\n', encoding='utf-8')
+    return lines
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('check'); cap = sub.add_parser('capture')
     cap.add_argument('pair'); cap.add_argument('method', choices=('before', 'old', 'new'))
     sub.add_parser('blind'); sub.add_parser('summary'); sub.add_parser('draft')
+    sub.add_parser('ref-style-summary')
     args = parser.parse_args()
     try:
+        if args.command == 'ref-style-summary':  # phase 22 pairs live in ref_pairs.json
+            print('\n'.join(ref_style_summary()))
+            return 0
         pairs = read(EVAL / 'pairs.json')
         errors = check(pairs)
         if errors:

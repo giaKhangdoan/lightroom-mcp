@@ -326,3 +326,26 @@ def test_draft_eval_records_and_reverts(pairs, tmp_path, monkeypatch):
     asyncio.run(eval_tool.draft(pairs[:1], tmp_path))
     assert calls == ['compare', 'draft', ('revert', True), 'close']
     assert '| 0 | 4.000 | 2.000 | True |' in (tmp_path / 'results.md').read_text(encoding='utf-8')
+
+
+def test_ref_style_summary_table(tmp_path):
+    import hashlib
+    ref = tmp_path / '14.jpg'
+    ref.write_bytes(b'reference')
+    sha = hashlib.sha1(b'reference').hexdigest()
+    (tmp_path / 'ref_pairs.json').write_text(json.dumps([
+        {'id': 'p1', 'reference': str(ref), 'photo': 'E:/x/d14_1.jpg', 'split': 'score', 'has_person': True},
+        {'id': 'p2', 'reference': str(ref), 'photo': 'E:/x/other.jpg', 'split': 'tune', 'has_person': False}]),
+        encoding='utf-8')
+    (tmp_path / 'results.md').write_text('# E2E\n\n### ref-style (phase 22)\n\nold\n\n### later\nkeep\n', encoding='utf-8')
+    sessions = tmp_path / 'sessions'
+    sessions.mkdir()
+    rounds = [{'t': 100 + 60 * i, 'chroma_de': {'all': 3 - i}, 'skin_hue': 50 + i, 'skin_ok': True} for i in range(3)]
+    (sessions / 'a.json').write_text(json.dumps({
+        'file_name': 'd14_1.jpg', 'status': 'reverted', 'written_keys': ['Vibrance'], 'tool_masks': ['m'],
+        'style': {'ref_sha1': sha, 'started_at': 100, 'stage': 2, 'rounds': rounds}}), encoding='utf-8')
+    lines = eval_tool.ref_style_summary(tmp_path, sessions)
+    assert '| p1 | score | 3 | 2.0 | 3.0 2.0 1.0 | 50→52 | đạt | 1 | 1 | có | reverted |' in lines
+    assert any(line.startswith('| p2 | tune | chưa chạy') for line in lines)
+    text = (tmp_path / 'results.md').read_text(encoding='utf-8')
+    assert 'old' not in text and text.count('### ref-style (phase 22)') == 1 and 'keep' in text
