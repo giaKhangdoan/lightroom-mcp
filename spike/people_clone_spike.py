@@ -1,9 +1,9 @@
-"""Spike: clone a hand-made People part mask and change MaskSubCategoryID — does LR rebuild the new part?
+"""Spike: write People part masks without MaskDigest, let LR rebuild them after one "Update" click.
 
-Precondition: the selected photo already has a People mask made by hand (e.g. "Person 1 - Facial Skin"),
-LRSM_TEST_ALLOW_WRITES=1. Each clone darkens its part (-1 EV); the script saves overlays of what changed to
-spike/out/people/ and restores the original masks at the end. Category ids from the dump: 2 facial skin,
-4 body skin, 5 hair, 6 lips, 11 clothes (1 and 3 are guesses).
+Run 1 (2026-11-29): a clone keeping the old MaskDigest reuses the old part's pixels; without MaskDigest LR
+accepts the entry, shows "Some AI masks need to be updated" and normalises CorrectionReference to 0.5.
+Precondition: the selected photo has one People mask made by hand; LRSM_TEST_ALLOW_WRITES=1.
+Overlays of each rebuilt part -> spike/out/people/; original masks restored at the end.
 """
 import asyncio
 import copy
@@ -21,6 +21,8 @@ from lr_style_mcp.bridge import BridgeError
 from lr_style_mcp.imaging import load_image
 
 OUT = Path(__file__).with_name('out') / 'people'
+# Known from the dump: 2 facial skin, 4 body skin, 5 hair, 6 lips, 11 clothes; the others are guesses.
+CATEGORIES = [6, 5, 11, 4, 1, 3, 7, 8, 9, 10]
 
 
 def luma(rgb):
@@ -35,15 +37,15 @@ async def render(photo):
         path.unlink(missing_ok=True)
 
 
-def clone(template, category, keep_digest):
+def clone(template, category):
     entry = copy.deepcopy(template)
     entry.update(CorrectionID=str(uuid.uuid4()).upper(), CorrectionSyncID=uuid.uuid4().hex.upper(),
-                 CorrectionName=f'clone {category}', LocalExposure2012=-.25)
+                 CorrectionName=f'part {category}', LocalExposure2012=0, CorrectionReferenceX=.5,
+                 CorrectionReferenceY=.5)
     part = entry['CorrectionMasks'][0]
     part.update(MaskID=str(uuid.uuid4()).upper(), MaskSyncID=uuid.uuid4().hex.upper(), MaskSubCategoryID=category,
                 MaskName=f'Person 1 - part {category}')
-    if not keep_digest:
-        part.pop('MaskDigest', None)
+    part.pop('MaskDigest', None)
     entry['CorrectionMasks'] = [part]
     return entry
 
@@ -63,32 +65,36 @@ async def main():
     results = []
     try:
         base = await render(photo)
-        Image.fromarray(np.uint8(base * 255)).save(OUT / '00_base.jpg', quality=85)
-        for category, keep in [(6, False), (6, True), (5, False), (11, False), (4, False), (1, False), (3, False)]:
-            entry = clone(template, category, keep)
-            await app.bridge.call('masks_write', photo_id=pid, replace=start_masks, timeout=45)
+        clones = [clone(template, c) for c in CATEGORIES]
+        try:
+            await app.bridge.call('masks_write', photo_id=pid, replace=start_masks + clones, timeout=45)
+            print('write: ok', flush=True)
+        except BridgeError as exc:
+            print('write:', exc.message, flush=True)
+        input('\nTrong Lightroom bấm "Update" ở thông báo "Some AI masks need to be updated" (nếu có), đợi xử lý '
+              'xong rồi nhấn Enter: ')
+        current = (await app.bridge.call('get_settings', photo_id=pid)).get('MaskGroupBasedCorrections') or []
+        ids = {c['CorrectionID']: c for c in clones}
+        for entry in [m for m in current if m.get('CorrectionID') in ids]:
+            part = entry['CorrectionMasks'][0]
+            category = part.get('MaskSubCategoryID')
+            probe = [dict(m, LocalExposure2012=-.25) if m is entry else m for m in current]
+            row = {'category': category, 'name': part.get('MaskName'), 'digest': part.get('MaskDigest')}
             try:
-                await app.bridge.call('masks_write', photo_id=pid, append=entry, timeout=45)
-                note = 'ok'
+                await app.bridge.call('masks_write', photo_id=pid, replace=probe, timeout=45)
+                dark = np.clip((1 - luma(await render(photo)) / np.maximum(luma(base), 1e-4)) / .5, 0, 1)
+                tint = .7 * dark[..., None]
+                Image.fromarray(np.uint8(np.clip(base * (1 - tint) + tint * [1, .1, .1], 0, 1) * 255)).save(
+                    OUT / f'part{category}.jpg', quality=85)
+                row['changed_pct'] = round(float((dark > .3).mean()) * 100, 2)
             except BridgeError as exc:
-                note = exc.message
-            await asyncio.sleep(3)  # LR may build the AI part asynchronously
-            stored = next((m for m in (await app.bridge.call('get_settings', photo_id=pid)).get(
-                'MaskGroupBasedCorrections') or [] if m.get('CorrectionID') == entry['CorrectionID']), None)
-            after = await render(photo)
-            dark = np.clip((1 - luma(after) / np.maximum(luma(base), 1e-4)) / .5, 0, 1)
-            tint = .7 * dark[..., None]
-            Image.fromarray(np.uint8(np.clip(base * (1 - tint) + tint * [1, .1, .1], 0, 1) * 255)).save(
-                OUT / f'cat{category}_{"keep" if keep else "nodigest"}.jpg', quality=85)
-            ys, xs = np.nonzero(dark > .3)
-            row = {'category': category, 'keep_digest': keep, 'write': note,
-                   'stored_digest': stored and stored['CorrectionMasks'][0].get('MaskDigest'),
-                   'changed_pct': round(float((dark > .3).mean()) * 100, 2),
-                   'bbox': [round(float(xs.min() / dark.shape[1]), 2), round(float(ys.min() / dark.shape[0]), 2),
-                            round(float(xs.max() / dark.shape[1]), 2), round(float(ys.max() / dark.shape[0]), 2)]
-                   if len(xs) else None}
+                row['error'] = exc.message
+            await app.bridge.call('masks_write', photo_id=pid, replace=current, timeout=45)
             results.append(row)
             print(row, flush=True)
+        missing = sorted(set(CATEGORIES) - {r['category'] for r in results})
+        if missing:
+            print('categories LR dropped:', missing, flush=True)
     finally:
         await app.bridge.call('masks_write', photo_id=pid, replace=start_masks, timeout=45)
         end = await app.bridge.call('get_settings', photo_id=pid)
