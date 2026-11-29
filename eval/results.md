@@ -97,4 +97,8 @@ Spike LrC 13.0.1: SDK `createNewMask('aiSelection','people')` chỉ mở bảng 
 11 áo); dựng được từ mask Subject (SDK tạo được), bỏ `MaskDigest`; Lightroom chỉ tính lại khi chạy Update AI Settings
 (render hay áp preset không kích hoạt trên 13.0.1; từ 13.3 có `updateAISettings`). Server gửi Ctrl+Alt+U khi cửa sổ
 Lightroom ở trên cùng. Test thật trên d14_1: 4 bộ phận (da mặt, môi, tóc, áo) tính xong không cần bấm, revert 100%.
+E2E Codex (plugin 0.5.16): server trong sandbox của Codex không gửi được phím vào Lightroom (UIPI) → plugin chạy
+`UpdateAI.ps1` với quyền của Lightroom. Codex gọi `mask_person(['facial_skin','lips'])` → `ai_masks_pending: 0`, không
+phải bấm tay; chỉnh riêng da mặt (Temp −6, Tint +3) và môi (Tint +7, Sat +3). Lần E2E trước Codex dùng mask chủ thể
+cho da → rulebook giờ bắt buộc mask bộ phận cho yêu cầu về da/mặt/môi/tóc/áo.
 
