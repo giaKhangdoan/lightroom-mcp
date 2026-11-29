@@ -46,6 +46,7 @@ def clone(template, category):
     part.update(MaskID=str(uuid.uuid4()).upper(), MaskSyncID=uuid.uuid4().hex.upper(), MaskSubCategoryID=category,
                 MaskName=f'Person 1 - part {category}')
     part.pop('MaskDigest', None)
+    part.pop('ModelVersion', None)  # LR drops it on masks it must rebuild
     entry['CorrectionMasks'] = [part]
     return entry
 
@@ -67,7 +68,7 @@ async def main():
         base = await render(photo)
         clones = [clone(template, c) for c in CATEGORIES]
         try:
-            await app.bridge.call('masks_write', photo_id=pid, replace=start_masks + clones, timeout=45)
+            await app.bridge.call('masks_write', photo_id=pid, replace=start_masks + clones, loose=True, timeout=45)
             print('write: ok', flush=True)
         except BridgeError as exc:
             print('write:', exc.message, flush=True)
@@ -81,7 +82,7 @@ async def main():
             probe = [dict(m, LocalExposure2012=-.25) if m is entry else m for m in current]
             row = {'category': category, 'name': part.get('MaskName'), 'digest': part.get('MaskDigest')}
             try:
-                await app.bridge.call('masks_write', photo_id=pid, replace=probe, timeout=45)
+                await app.bridge.call('masks_write', photo_id=pid, replace=probe, loose=True, timeout=45)
                 dark = np.clip((1 - luma(await render(photo)) / np.maximum(luma(base), 1e-4)) / .5, 0, 1)
                 tint = .7 * dark[..., None]
                 Image.fromarray(np.uint8(np.clip(base * (1 - tint) + tint * [1, .1, .1], 0, 1) * 255)).save(
@@ -89,7 +90,7 @@ async def main():
                 row['changed_pct'] = round(float((dark > .3).mean()) * 100, 2)
             except BridgeError as exc:
                 row['error'] = exc.message
-            await app.bridge.call('masks_write', photo_id=pid, replace=current, timeout=45)
+            await app.bridge.call('masks_write', photo_id=pid, replace=current, loose=True, timeout=45)
             results.append(row)
             print(row, flush=True)
         missing = sorted(set(CATEGORIES) - {r['category'] for r in results})

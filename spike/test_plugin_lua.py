@@ -658,7 +658,7 @@ def test_mask_readback_tolerance_and_failed_delete(tmp_path):
 def test_plugin_manifest_version():
     lua = runtime()
     info = lua.execute((PLUGIN / 'Info.lua').read_text(encoding='utf-8'))
-    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 13)
+    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 14)
 
 
 def test_local_probe_restores_after_controller_error(tmp_path):
@@ -887,6 +887,11 @@ def test_masks_write_tolerates_rounding_and_reports_mismatch(tmp_path):
         assert(failed.error.code == 'GRADIENT_WRITE_FAILED')
         assert(failed.error.message:find('LocalTint', 1, true), failed.error.message)
         assert(#current.MaskGroupBasedCorrections == 1)
+        -- loose: LR may rewrite AI masks it must rebuild; only the ids are checked.
+        local loose = require('Bridge').dispatch({id = 1, token = 'test-uuidtest-uuid', cmd = 'masks_write',
+            args = {photo_id = 'a', loose = true, append = {CorrectionID = 'a2', LocalTint = 0.1,
+                CorrectionMasks = {{What = 'Mask/CircularGradient', Left = 0.15000000000000002}}}}})
+        assert(loose.ok and #current.MaskGroupBasedCorrections == 2)
     """)
 
 

@@ -306,7 +306,14 @@ return function(commands, h)
             problem = #actual ~= #wanted and ('count ' .. #actual .. ' vs ' .. #wanted) or nil
             for i, value in ipairs(wanted) do
                 if problem then break end
-                problem = mismatch(actual[i], value, args.append and i == #wanted, '[' .. i .. ']')
+                if args.loose then
+                    -- LR rewrites AI masks it must rebuild (drops ModelVersion, moves the reference point): check ids.
+                    if (actual[i] or {}).CorrectionID ~= value.CorrectionID then
+                        problem = '[' .. i .. '].CorrectionID: ' .. tostring((actual[i] or {}).CorrectionID)
+                    end
+                else
+                    problem = mismatch(actual[i], value, args.append and i == #wanted, '[' .. i .. ']')
+                end
             end
             if not problem then return {ok = true} end
             tasks.sleep(0.1)
