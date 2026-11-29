@@ -97,7 +97,8 @@ The frozen target and `chroma_de` are hints, not a score; user feedback override
 (use `allowed`), `caps_hint`, `BRIGHTNESS_LOCKED`, `TOO_MANY_SLIDERS` (25) and `MASK_LIMIT` (4). Judge the
 composite image. Never call `style_restore_round` solely because `chroma_de` or `zone_distance` rose; a bold
 style move often raises them. Restore only if `skin.ok` is false, `subject_qc.darker` or `subject_qc.softer`
-fires, or the user dislikes the result. Stop on `stop_suggested` (advice; `round_cap` is not a hard limit, `ROUND_LIMIT` is) or a satisfying card. Do not crop, rotate or
+fires, or the user dislikes the result. Stop on `stop_suggested` (advice; `round_cap` is not a hard limit, `ROUND_LIMIT` is) or a satisfying card. If `style_compare` returns `session_note`, an earlier session is out of budget: report it and
+ask the user before doing anything else. Do not crop, rotate or
 delete region masks. Use `restart=true` only with the user's agreement; then report every `deleted_region_masks` entry. On `TARGET_CHANGED` ask the user to reselect the
 pinned photo.
 

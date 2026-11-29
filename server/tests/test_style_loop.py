@@ -196,7 +196,8 @@ def test_elapsed_and_expiry(backend, monkeypatch, tmp_path):
         assert (await app.mask_create('subject'))['error']['code'] == 'ROUND_LIMIT'
         assert (await app.add_light('radial', .25, .25))['error']['code'] == 'ROUND_LIMIT'
         result = await app.style_compare(str(ref))
-        assert json.loads(result[1].text)['stop_suggested'] == 'time'
+        body = json.loads(result[1].text)
+        assert body['stop_suggested'] == 'time' and 'revert_last' in body['session_note'], body
         assert (await app.style_feedback('Feedback'))['stage'] == 2
         path, data = session.latest_style_open(backend.catalog_path, 'photo-1')
         data['style']['last_compare_at'] = time.time() - 1801

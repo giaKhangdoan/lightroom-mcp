@@ -1686,6 +1686,16 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                       'masks': f"{len(data['tool_masks'])}/4", 'ai_masks_pending': ai_pending(current) or None,
                       'sliders': f"{len(data['written_keys'])}/25", 
                       'best_round': best, 'caps_hint': caps, 'stop_suggested': stop}
+            state = data['style']
+            if not first and (stop == 'time' or state.get('round', 0) >= SOFT_ROUNDS + 2):
+                # A new request can land on a live session left by an earlier one (E2E 2026-11-29: round 15, writes
+                # blocked, nothing changed); the user must choose instead of Codex stopping silently.
+                begun = state.get('stage_started_at') or state.get('started_at')
+                begun = time.strftime('%H:%M', time.localtime(begun)) if isinstance(begun, (int, float)) else '?'
+                result['session_note'] = (f'This continues a style session started at {begun} (stage '
+                                          f"{state.get('stage')}, round {state.get('round')}); its budget is used up "
+                                          'and edits are blocked. Ask the user: give feedback (style_feedback starts a '
+                                          'new stage), undo it (revert_last), or start over (restart=true).')
             if first:
                 result.update(palette={'reference': short_palette(ref_measure['palette']),
                                        'current': short_palette(cur_measure['palette']),
