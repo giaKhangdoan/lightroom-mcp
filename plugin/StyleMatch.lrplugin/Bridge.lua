@@ -56,7 +56,7 @@ end
 local reads = { ping = true, get_selected_photo = true, get_settings = true, render_preview = true }
 local handlers = { ping = true, get_selected_photo = true, get_settings = true, set_settings = true,
     render_preview = true, snapshot_create = true, snapshot_restore = true,
-    mask_list = true, mask_create = true, mask_set = true, mask_delete = true, masks_write = true, point_colors_write = true,
+    mask_list = true, mask_create = true, mask_set = true, mask_delete = true, masks_write = true, point_colors_write = true, masks_preset = true,
     local_probe = true, probe_subject = true, ref_import = true, select_photo = true,
     selection_restore = true, selection_state = true, region_probe = true, region_render = true }
 
@@ -204,7 +204,7 @@ function bridge.start()
             if not state.pairFailed and state.receiver and state.sender then
                 state.offset = offset
                 write(paths.child(directory, 'bridge.json'), json.encode({ recv_port = state.recvPort,
-                    send_port = state.sendPort, token = token, plugin_version = '0.5.14',
+                    send_port = state.sendPort, token = token, plugin_version = '0.5.15',
                     started_at = os.time() }))
                 return true
             end

@@ -69,14 +69,22 @@ async def main():
                         MaskSubCategoryID=category, MaskName=f'Person 1 - {name}')
             parts.append(entry)
         ids = {p['CorrectionID'] for p in parts}
-        await app.bridge.call('masks_write', photo_id=pid, replace=start_masks + parts, loose=True, timeout=45)
-        await asyncio.sleep(2)
-        await render(photo)
-        await asyncio.sleep(3)
-        after_render = digests((await app.bridge.call('get_settings', photo_id=pid)).get(
-            'MaskGroupBasedCorrections') or [], ids)
-        print('digests after a render (no click):', after_render, flush=True)
-        if not all(after_render.values()):
+        if '--preset' in sys.argv:
+            # Drop the temporary subject, then add the parts through a develop preset (may build AI by itself).
+            await app.bridge.call('masks_write', photo_id=pid, replace=start_masks, loose=True, timeout=45)
+            print('masks_preset:', await app.bridge.call('masks_preset', photo_id=pid, value=parts, timeout=120),
+                  flush=True)
+        else:
+            await app.bridge.call('masks_write', photo_id=pid, replace=start_masks + parts, loose=True, timeout=45)
+        after_render = {}
+        for _ in range(10):  # up to ~30 s for LR to build the parts without a click
+            await asyncio.sleep(3)
+            after_render = digests((await app.bridge.call('get_settings', photo_id=pid)).get(
+                'MaskGroupBasedCorrections') or [], ids)
+            if after_render and all(after_render.values()):
+                break
+        print('digests without a click:', after_render, flush=True)
+        if not (after_render and all(after_render.values())):
             input('Bấm "Update" ở thông báo "Some AI masks need to be updated" trong Lightroom, đợi xong rồi Enter: ')
         current = (await app.bridge.call('get_settings', photo_id=pid)).get('MaskGroupBasedCorrections') or []
         print('digests after Update:', digests(current, ids), flush=True)
