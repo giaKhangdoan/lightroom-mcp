@@ -107,6 +107,8 @@ cho da → rulebook giờ bắt buộc mask bộ phận cho yêu cầu về da/m
 
 Khoá 2026-11-29 trước mọi chỉnh hằng số: p1, p2 tune; p3, p4, p5 score (xem eval/ref_pairs.json).
 
+Khoá 2026-11-30 cho lr-color-skills (D5): p4 (quá giống ảnh mẫu) thay bằng p6 = refs/13.jpg → IMG_0575.png (demo14), score. Bộ chấm: p1, p2 tune; p3, p5, p6 score.
+
 ### ref-style (phase 22)
 
 | cặp | split | vòng | phút | chroma_de mỗi vòng | hue da đầu→cuối | da đạt | slider | mask | góp ý | trạng thái |
