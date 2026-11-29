@@ -90,3 +90,11 @@ HueRange hoặc SrcHue 0→1 chỉ dời vùng chọn trong cung đỏ→vàng (
 của Adobe chưa giải xong. Không đưa Point Color vào tool; dùng HSL (toàn ảnh) và `mask_range` + `mask_set` (từng vật).
 Tự thu hẹp refine (×0,5) trên d14_1 làm điểm mẫu yếu đi nên không được giữ; đổi ×0,65; ảnh một tông dùng `within`.
 
+### mask_person (mask People theo bộ phận, 2026-11-29)
+
+Spike LrC 13.0.1: SDK `createNewMask('aiSelection','people')` chỉ mở bảng chọn người. Mask bộ phận là thành phần
+`Mask/Image` với `MaskSubCategoryID` (2 da mặt, 3 lông mày, 4 da thân, 5 tóc, 6 môi, 8 lòng trắng mắt, 9 mống mắt,
+11 áo); dựng được từ mask Subject (SDK tạo được), bỏ `MaskDigest`; Lightroom chỉ tính lại khi chạy Update AI Settings
+(render hay áp preset không kích hoạt trên 13.0.1; từ 13.3 có `updateAISettings`). Server gửi Ctrl+Alt+U khi cửa sổ
+Lightroom ở trên cùng. Test thật trên d14_1: 4 bộ phận (da mặt, môi, tóc, áo) tính xong không cần bấm, revert 100%.
+
