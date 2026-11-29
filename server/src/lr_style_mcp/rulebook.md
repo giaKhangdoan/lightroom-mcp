@@ -54,6 +54,7 @@ by halves. If a user says "no visible change", double the last moves.
 - Calibration (`RedHue/RedSaturation`, `GreenHue/…`, `BlueHue/BlueSaturation`, `ShadowTint`): shifts whole
   colour families smoothly; Blue Saturation + enriches most colours; Red Hue + moves skin/reds toward orange;
   ShadowTint − green / + magenta in shadows.
+  Use it in the first look pass for palette shifts (start ±15–30), e.g. Green Hue − for warmer/olive greens.
 - Tone Curve: `ToneCurvePV2012` and `…Red/Green/Blue` are flat lists x,y,x,y… on 0–255, default
   [0,0,255,255]. Matte: lift the black point (0,20). Soft contrast: (0,10, 64,60, 192,200, 255,245).
   Channel curves give tonal split toning (Blue up in shadows = cool shadows).
@@ -62,6 +63,9 @@ by halves. If a user says "no visible change", double the last moves.
 - `mask_range(kind, x, y, refine, within)`: Color/Luminance Range mask sampled at a point (a floor, a wall,
   bright patches). Same-colour objects merge; limit with `within` (linear/radial). Look at the returned red
   overlay before using `mask_set` on it.
+- Subject parts: LR 13.0.1 People part masks (face skin, lips, hair, eyes, clothes) are not reachable from
+  the SDK. Use `mask_range` sampled on the part with `within` a small radial around it (face skin: sample
+  the cheek, radial over the face) instead of the whole `subject` mask, e.g. to remove a yellow cast on skin.
 
 ## See the images
 
@@ -91,7 +95,7 @@ The frozen target and `chroma_de` are hints, not a score; user feedback override
 (use `allowed`), `caps_hint`, `BRIGHTNESS_LOCKED`, `TOO_MANY_SLIDERS` (25) and `MASK_LIMIT` (4). Judge the
 composite image. Never call `style_restore_round` solely because `chroma_de` or `zone_distance` rose; a bold
 style move often raises them. Restore only if `skin.ok` is false, `subject_qc.darker` or `subject_qc.softer`
-fires, or the user dislikes the result. Stop on `stop_suggested` or a satisfying card. Do not crop, rotate or
+fires, or the user dislikes the result. Stop on `stop_suggested` (advice; `round_cap` is not a hard limit, `ROUND_LIMIT` is) or a satisfying card. Do not crop, rotate or
 delete region masks. Use `restart=true` only with the user's agreement; then report every `deleted_region_masks` entry. On `TARGET_CHANGED` ask the user to reselect the
 pinned photo.
 

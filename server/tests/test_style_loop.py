@@ -51,7 +51,7 @@ def test_loop_guards_feedback_restore(backend, monkeypatch, tmp_path):
 
 
 def test_round_limit():
-    assert app.SOFT_ROUNDS == 6 and app.soft_rounds(60) == 9
+    assert app.SOFT_ROUNDS == 12 and app.soft_rounds(60) == 9
     now = time.time()
     data = {'status': 'open', 'style': {'last_compare_at': now, 'started_at': now - 575, 'round': 0}}
     with pytest.raises(app.BridgeError, match='ROUND_LIMIT'):

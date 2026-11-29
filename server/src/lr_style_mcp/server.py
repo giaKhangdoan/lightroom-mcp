@@ -306,17 +306,19 @@ def soft_rounds(round_seconds):
     return max(6, min(12, math.floor(540 / round_seconds)))
 
 
-# eval/results.md: ref-style token, 189 s for round 0 plus one edit and round 1 (~90 s/round).
-SOFT_ROUNDS = soft_rounds(90)
+# Codex E2E 2026-11-29: 6 rounds in 4.5 min (~45 s/round); the 570 s stage clock stays the main budget.
+SOFT_ROUNDS = soft_rounds(45)
 
 
 def check_round_limit(data):
     if session.live_style(data, time.time()):
         state = data['style']
-        if time.time() - state.get('stage_started_at', state.get('started_at', time.time())) >= 570 or (
-                state.get('round', 0) >= SOFT_ROUNDS + 2):
-            raise BridgeError('ROUND_LIMIT', hint='Stage time or round cap reached: report to the user, '
-                              'wait for feedback.')
+        elapsed = time.time() - state.get('stage_started_at', state.get('started_at', time.time()))
+        if elapsed >= 570 or state.get('round', 0) >= SOFT_ROUNDS + 2:
+            reason = (f'stage time {elapsed:.0f}s >= 570s' if elapsed >= 570
+                      else f"round {state.get('round', 0)} >= hard cap {SOFT_ROUNDS + 2}")
+            raise BridgeError('ROUND_LIMIT', hint=f'Hard stop ({reason}): report to the user and wait for '
+                              'feedback; style_feedback starts a new stage. stop_suggested=round_cap is only advice.')
 
 
 def first_round(state):
