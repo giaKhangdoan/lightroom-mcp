@@ -127,7 +127,7 @@ Khoá 2026-11-29 trước mọi chỉnh hằng số: p1, p2 tune; p3, p4, p5 sco
 | p4 (score) | không khác biệt | ảnh mẫu và ảnh cần chỉnh gần như cùng tông (chroma_de 0,2 ngay từ đầu) → cặp không kiểm được gì |
 | p5 (score) | tạm ổn, chủ thể chưa tự nhiên | style_compare lỗi SELECTION_FAILED nên Codex dùng match_style/compare cũ; không có phiên style (không vào bảng) |
 
-Tiêu chí phase 22 (≥ 4/5 đạt, 0/5 chủ thể kỳ, ≤ 10 phút) **chưa đạt**. Nguyên nhân theo nhóm, từ nhận xét người dùng:
+Tiêu chí phase 22 (≥ 4/5 đạt, 0/5 chủ thể kỳ, ≤ 10 phút) **chưa đạt**. Người dùng: **cả 5 cặp đều mắc các lỗi dưới đây, p2 nặng nhất**. Nguyên nhân theo nhóm, từ nhận xét người dùng:
 - Áp màu tổng thể như preset: màu chiếm diện tích lớn của ảnh mẫu (tường vàng/xanh rêu) ám lên cả ảnh, gần như vẫn kéo về
   "trung vị"; chưa tinh chỉnh từng chi tiết.
 - Thiếu phân tích tương ứng từng chi tiết: màu cột/sàn/tường trong mẫu là do thẻ phong cách; chi tiết tương ứng trong ảnh
