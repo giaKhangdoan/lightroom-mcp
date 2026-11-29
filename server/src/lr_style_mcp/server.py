@@ -1226,9 +1226,22 @@ def press_update_ai_settings():
     user32.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(visit), 0)
     if not found:
         return False
-    user32.keybd_event(0x12, 0, 0, 0)  # a key event lets this process take the foreground
-    user32.keybd_event(0x12, 0, 2, 0)
-    user32.SetForegroundWindow(found[0])
+    # A background process (the MCP server under Codex) may not raise another window; joining the input of the
+    # window that is in front lifts that lock for this call (E2E 2026-11-29: the plain call was refused).
+    kernel32 = ctypes.windll.kernel32
+    front = user32.GetForegroundWindow()
+    mine, theirs = kernel32.GetCurrentThreadId(), user32.GetWindowThreadProcessId(front, None)
+    attached = theirs and theirs != mine and user32.AttachThreadInput(mine, theirs, True)
+    try:
+        if user32.IsIconic(found[0]):
+            user32.ShowWindow(found[0], 9)  # SW_RESTORE
+        user32.keybd_event(0x12, 0, 0, 0)
+        user32.keybd_event(0x12, 0, 2, 0)
+        user32.BringWindowToTop(found[0])
+        user32.SetForegroundWindow(found[0])
+    finally:
+        if attached:
+            user32.AttachThreadInput(mine, theirs, False)
     time.sleep(.3)
     if user32.GetForegroundWindow() != found[0]:
         return False
