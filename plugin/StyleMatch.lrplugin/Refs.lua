@@ -113,13 +113,14 @@ return function(commands, h)
             if id(member) == args.photo_id then found = true; break end
         end
         if not found then h.fail('PHOTO_NOT_FOUND') end
-        local start = date.currentTime()
+        local start, attempts = date.currentTime(), 0
         saved = {catalog = catalog, sources = catalog:getActiveSources(), photo = catalog:getTargetPhoto(),
             photos = catalog:getTargetPhotos(), module = view.getCurrentModuleName()}
         local ok, err = tasks.pcall(function()
             catalog:setActiveSources({group})
             repeat
                 if not allowed() then h.fail('CATALOG_NOT_ALLOWED') end
+                attempts = attempts + 1
                 catalog:setSelectedPhotos(photo, {})
                 if id(catalog:getTargetPhoto()) == args.photo_id then break end
                 tasks.sleep(0.1)
@@ -128,6 +129,15 @@ return function(commands, h)
             commands.ensureDevelop(photo, true)
         end)
         if not ok then
+            pcall(function()
+                local target = catalog:getTargetPhoto()
+                local path = target and target:getRawMetadata('path') or 'nil'
+                local logger = import 'LrLogger'
+                logger = logger('StyleMatch')
+                logger:enable('logfile')
+                logger:info('SELECTION_FAILED selected.error=' .. tostring(type(err) == 'table' and err.code or err)
+                    .. ' attempts=' .. tostring(attempts) .. ' last_target_path=' .. tostring(path))
+            end)
             local restoreOk, restore = tasks.pcall(commands.selection_restore, {}, allowed)
             return {selected = false, error = tostring(type(err) == 'table' and err.code or err),
                 restored = restoreOk and restore.restored or false, ms = (date.currentTime() - start) * 1000}

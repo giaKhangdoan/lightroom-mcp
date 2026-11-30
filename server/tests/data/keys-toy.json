@@ -88,6 +88,14 @@
       "source": "đo",
       "format": "both"
     },
+    "CropAngle": {
+      "min": -45,
+      "max": 45,
+      "step": 0.01,
+      "default": 0,
+      "source": "suy ra",
+      "format": "both"
+    },
     "Exposure2012": {
       "min": -5,
       "max": 5,
@@ -248,6 +256,14 @@
       "source": "suy ra",
       "format": "both"
     },
+    "PerspectiveUpright": {
+      "min": 0,
+      "max": 5,
+      "step": 1,
+      "default": 0,
+      "source": "suy ra",
+      "format": "both"
+    },
     "Saturation": {
       "min": -100,
       "max": 100,
@@ -384,22 +400,6 @@
       "source": "đo",
       "format": "raw"
     },
-    "Vibrance": {
-      "min": -100,
-      "max": 100,
-      "step": 1,
-      "default": 0,
-      "source": "đo",
-      "format": "both"
-    },
-    "Whites2012": {
-      "min": -100,
-      "max": 100,
-      "step": 1,
-      "default": 0,
-      "source": "đo",
-      "format": "both"
-    },
     "ToneCurvePV2012": {
       "min": 0,
       "max": 255,
@@ -413,7 +413,7 @@
       "format": "both",
       "source": "research-sdk Q2"
     },
-    "ToneCurvePV2012Red": {
+    "ToneCurvePV2012Blue": {
       "min": 0,
       "max": 255,
       "step": 1,
@@ -439,7 +439,7 @@
       "format": "both",
       "source": "research-sdk Q2"
     },
-    "ToneCurvePV2012Blue": {
+    "ToneCurvePV2012Red": {
       "min": 0,
       "max": 255,
       "step": 1,
@@ -451,6 +451,22 @@
       ],
       "format": "both",
       "source": "research-sdk Q2"
+    },
+    "Vibrance": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
+    },
+    "Whites2012": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "đo",
+      "format": "both"
     }
   }
 }

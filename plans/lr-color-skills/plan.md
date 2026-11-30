@@ -215,3 +215,17 @@ Thứ tự gợi ý: **trước khi cook, hỏi người dùng các quyết đ�
 | 17 | MEDIUM | Phase 26 cần p2 OK (2/2 cặp tune) | 26 |
 | 18 | MEDIUM | Mục Scenarios với mốc test | plan (Scenarios), 26b, 28, 29b, 30 |
 | 19 | LOW | Sửa phụ thuộc (29 cần 26; 28 cần 25) | phase index, 28, 29a, 29b |
+
+## Session Notes
+<!-- Updated by cook automatically — do not edit manually -->
+
+**Last active:** 2026-11-30
+**Phase in progress:** phase-23-lr-spikes (done, chờ commit)
+**Status:** S1–S7 đã chạy trên LrC 13.0.1; kết quả + kết luận trong `spike.md`.
+
+### Decisions made this session
+- `CropAngle`, `PerspectiveUpright` thêm vào `keys.json` (plugin 0.5.17) vì plugin từ chối key lạ; phase 28 phải tự giới hạn bước.
+- `MASK_LIMIT` = 10 (S3); mask môi trường = Subject `MaskInverted` (S4); đổi thông số mask People chỉ qua `mask_set` (S5).
+
+### Next immediate action
+Phase 23b (sửa `SELECTION_FAILED` p5): thêm log ở mọi `h.fail('SELECTION_FAILED')` của `Refs.lua`, tái hiện, sửa gốc.

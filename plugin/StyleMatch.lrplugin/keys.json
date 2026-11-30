@@ -14,6 +14,22 @@
       "source": "đo",
       "format": "both"
     },
+    "BlueHue": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "SDK Calibration",
+      "format": "both"
+    },
+    "BlueSaturation": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "SDK Calibration",
+      "format": "both"
+    },
     "Clarity2012": {
       "min": -100,
       "max": 100,
@@ -102,6 +118,14 @@
       "source": "đo",
       "format": "both"
     },
+    "CropAngle": {
+      "min": -45,
+      "max": 45,
+      "step": 0.01,
+      "default": 0,
+      "source": "suy ra",
+      "format": "both"
+    },
     "Dehaze": {
       "min": -100,
       "max": 100,
@@ -116,6 +140,22 @@
       "step": 0.01,
       "default": 0,
       "source": "đo",
+      "format": "both"
+    },
+    "GreenHue": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "SDK Calibration",
+      "format": "both"
+    },
+    "GreenSaturation": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "SDK Calibration",
       "format": "both"
     },
     "Highlights2012": {
@@ -270,6 +310,30 @@
       "source": "suy ra",
       "format": "both"
     },
+    "PerspectiveUpright": {
+      "min": 0,
+      "max": 5,
+      "step": 1,
+      "default": 0,
+      "source": "suy ra",
+      "format": "both"
+    },
+    "RedHue": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "SDK Calibration",
+      "format": "both"
+    },
+    "RedSaturation": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "SDK Calibration",
+      "format": "both"
+    },
     "Saturation": {
       "min": -100,
       "max": 100,
@@ -340,6 +404,14 @@
       "step": 1,
       "default": 0,
       "source": "đo",
+      "format": "both"
+    },
+    "ShadowTint": {
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "default": 0,
+      "source": "SDK Calibration",
       "format": "both"
     },
     "Shadows2012": {
@@ -414,51 +486,7 @@
       "source": "đo",
       "format": "raw"
     },
-    "Vibrance": {
-      "min": -100,
-      "max": 100,
-      "step": 1,
-      "default": 0,
-      "source": "đo",
-      "format": "both"
-    },
-    "Whites2012": {
-      "min": -100,
-      "max": 100,
-      "step": 1,
-      "default": 0,
-      "source": "đo",
-      "format": "both"
-    },
     "ToneCurvePV2012": {
-      "min": 0,
-      "max": 255,
-      "step": 1,
-      "default": [
-        0,
-        0,
-        255,
-        255
-      ],
-      "format": "both",
-      "type": "array",
-      "source": "XMP"
-    },
-    "ToneCurvePV2012Red": {
-      "min": 0,
-      "max": 255,
-      "step": 1,
-      "default": [
-        0,
-        0,
-        255,
-        255
-      ],
-      "format": "both",
-      "type": "array",
-      "source": "XMP"
-    },
-    "ToneCurvePV2012Green": {
       "min": 0,
       "max": 255,
       "step": 1,
@@ -486,60 +514,48 @@
       "type": "array",
       "source": "XMP"
     },
-    "ShadowTint": {
+    "ToneCurvePV2012Green": {
+      "min": 0,
+      "max": 255,
+      "step": 1,
+      "default": [
+        0,
+        0,
+        255,
+        255
+      ],
+      "format": "both",
+      "type": "array",
+      "source": "XMP"
+    },
+    "ToneCurvePV2012Red": {
+      "min": 0,
+      "max": 255,
+      "step": 1,
+      "default": [
+        0,
+        0,
+        255,
+        255
+      ],
+      "format": "both",
+      "type": "array",
+      "source": "XMP"
+    },
+    "Vibrance": {
       "min": -100,
       "max": 100,
       "step": 1,
       "default": 0,
-      "source": "SDK Calibration",
+      "source": "đo",
       "format": "both"
     },
-    "RedHue": {
+    "Whites2012": {
       "min": -100,
       "max": 100,
       "step": 1,
       "default": 0,
-      "source": "SDK Calibration",
-      "format": "both"
-    },
-    "RedSaturation": {
-      "min": -100,
-      "max": 100,
-      "step": 1,
-      "default": 0,
-      "source": "SDK Calibration",
-      "format": "both"
-    },
-    "GreenHue": {
-      "min": -100,
-      "max": 100,
-      "step": 1,
-      "default": 0,
-      "source": "SDK Calibration",
-      "format": "both"
-    },
-    "GreenSaturation": {
-      "min": -100,
-      "max": 100,
-      "step": 1,
-      "default": 0,
-      "source": "SDK Calibration",
-      "format": "both"
-    },
-    "BlueHue": {
-      "min": -100,
-      "max": 100,
-      "step": 1,
-      "default": 0,
-      "source": "SDK Calibration",
-      "format": "both"
-    },
-    "BlueSaturation": {
-      "min": -100,
-      "max": 100,
-      "step": 1,
-      "default": 0,
-      "source": "SDK Calibration",
+      "source": "đo",
       "format": "both"
     }
   }

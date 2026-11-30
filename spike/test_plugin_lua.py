@@ -49,7 +49,7 @@ def test_d9_key_table_matches_spike():
     calibration = ('ShadowTint', 'RedHue', 'RedSaturation', 'GreenHue', 'GreenSaturation', 'BlueHue',
                    'BlueSaturation')
     assert all((actual['keys'][key]['min'], actual['keys'][key]['max']) == (-100, 100) for key in calibration)
-    assert len(actual['keys']) == len(expected['keys']) + 4 + len(calibration)
+    assert len(actual['keys']) == len(expected['keys']) + 4 + len(calibration) + 2
     for suffix in ('', 'Red', 'Green', 'Blue'):
         curve = actual['keys']['ToneCurvePV2012' + suffix]
         assert (curve['type'], curve['min'], curve['max'], curve['step'], curve['default']) == (
@@ -658,7 +658,7 @@ def test_mask_readback_tolerance_and_failed_delete(tmp_path):
 def test_plugin_manifest_version():
     lua = runtime()
     info = lua.execute((PLUGIN / 'Info.lua').read_text(encoding='utf-8'))
-    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 16)
+    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 17)
 
 
 def test_local_probe_restores_after_controller_error(tmp_path):
