@@ -658,7 +658,7 @@ def test_mask_readback_tolerance_and_failed_delete(tmp_path):
 def test_plugin_manifest_version():
     lua = runtime()
     info = lua.execute((PLUGIN / 'Info.lua').read_text(encoding='utf-8'))
-    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 17)
+    assert (info.VERSION.major, info.VERSION.minor, info.VERSION.revision) == (0, 5, 19)
 
 
 def test_local_probe_restores_after_controller_error(tmp_path):

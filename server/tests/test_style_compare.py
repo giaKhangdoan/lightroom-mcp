@@ -41,6 +41,47 @@ def test_pin_and_adopt_manual_global_change(backend, monkeypatch):
     asyncio.run(check())
 
 
+@pytest.mark.parametrize('activity_offset', [-1, 0, 1], ids=['earlier', 'same-tick', 'later'])
+def test_revert_style_activity_at_later_session_boundary(backend, monkeypatch, activity_offset):
+    import copy
+    import json
+
+    async def check():
+        monkeypatch.setattr(app, 'bridge', Bridge(backend.path))
+        try:
+            photo = await app.selected()
+            original = copy.deepcopy(backend.settings)
+            style_path, style_data = session.create(backend.catalog_path, photo, original)
+            backend.settings['Saturation'] = -20
+            masks = [{'CorrectionID': 'style-subject', 'params': {}}]
+            backend.settings['MaskGroupBasedCorrections'] = copy.deepcopy(masks)
+            later_path, later_data = session.create(backend.catalog_path, photo, backend.settings)
+            backend.settings['Saturation'] = -10
+            current = copy.deepcopy(backend.settings)
+            style_data.update(started_at=100, status='done', written_keys=['Saturation'],
+                              masks_touched=True, tool_masks=['style-subject'], last_written_settings=current,
+                              style={'last_activity_at': 200 + activity_offset})
+            later_data.update(started_at=200, written_keys=['Saturation'], last_written_settings=current)
+            session.save(style_path, style_data)
+            session.save(later_path, later_data)
+
+            result = await app.revert_last(confirm=True)
+            assert result['restored'] == '100%' and result['masks_restored'] == '100%'
+            if activity_offset >= 0:
+                assert backend.settings['Saturation'] == original['Saturation']
+                assert not backend.settings.get('MaskGroupBasedCorrections')
+                assert json.loads(style_path.read_text(encoding='utf-8'))['status'] == 'reverted'
+            else:
+                assert backend.settings['Saturation'] == -20
+                assert backend.settings['MaskGroupBasedCorrections'] == masks
+                assert json.loads(style_path.read_text(encoding='utf-8'))['status'] == 'done'
+            assert json.loads(later_path.read_text(encoding='utf-8'))['status'] == 'reverted'
+        finally:
+            await app.bridge.close()
+
+    asyncio.run(check())
+
+
 def test_compose_panels_jpeg_limits():
     from io import BytesIO
 

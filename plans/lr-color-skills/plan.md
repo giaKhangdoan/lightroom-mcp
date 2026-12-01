@@ -182,7 +182,12 @@ Thứ tự gợi ý: **trước khi cook, hỏi người dùng các quyết đ�
 6. **Xoay sau vòng 0 làm hỏng bản đồ vùng/bảng.** Giảm: D2, khoá bảng theo vai trò + dải màu + mô tả.
 7. **Hết mask.** Giảm: D8, mask vùng ngoài ngân sách, dùng lại Subject, nhánh HSL dải không có da.
 8. **Ngữ cảnh > 50%.** Giảm: SKILL.md ≤ 12.000 ký tự, đọc references theo mục, tóm tắt ví dụ dạng chữ.
-9. **`SELECTION_FAILED` (p5).** Giảm: phase 23b là cổng trước 30, 33.
+9. **`SELECTION_FAILED` (p5).** Phase 23b đã qua cổng LR thật ngày 2026-12-01: vòng 0 sạch,
+   selection đúng, settings/masks hoàn tác 100%; giữ test hồi quy cho các phase sau.
+10. **Phạm vi bổ sung ở 23b:** full suite phát hiện blocker hoàn tác do timestamp trùng;
+    sửa tối thiểu phân xử `revert_last` và thêm hồi quy trước/bằng/sau để bảo đảm tiêu chí hoàn tác.
+    Hồi quy selection chạy trực tiếp production Lua thay fake Python vì fake không chạy logic Lua;
+    yêu cầu hồi quy đỏ→xanh và nghiệm thu LR thật vẫn được giữ đủ.
 
 ## Không làm (ponytail)
 
@@ -219,13 +224,25 @@ Thứ tự gợi ý: **trước khi cook, hỏi người dùng các quyết đ�
 ## Session Notes
 <!-- Updated by cook automatically — do not edit manually -->
 
-**Last active:** 2026-11-30
-**Phase in progress:** phase-23-lr-spikes (done, chờ commit)
-**Status:** S1–S7 đã chạy trên LrC 13.0.1; kết quả + kết luận trong `spike.md`.
+**Last active:** 2026-12-01
+**Phase in progress:** Không có; phase-23b-p5-selection-fix đã hoàn tất.
+**Status:** Phase 23b passing, đủ acceptance và bằng chứng nghiệm thu; phase 24 chưa bắt đầu.
 
 ### Decisions made this session
-- `CropAngle`, `PerspectiveUpright` thêm vào `keys.json` (plugin 0.5.17) vì plugin từ chối key lạ; phase 28 phải tự giới hạn bước.
-- `MASK_LIMIT` = 10 (S3); mask môi trường = Subject `MaskInverted` (S4); đổi thông số mask People chỉ qua `mask_set` (S5).
+- [x] `phase-23b-p5-selection-fix`: plugin 0.5.19 sửa selection khớp tạm rồi fail ngoài retry.
+  Xác nhận target/guard sau tick 0,1 s, rồi xác nhận lại sau Develop settle trong retry loop;
+  không nới timeout/guard, giữ lỗi NEEDS_DEVELOP thật. Hồi quy production Lua đỏ→xanh.
+- [x] Blocker hoàn tác timestamp trùng: ưu tiên phiên style bao trùm khi cùng clock tick (`>=`),
+  hồi quy trước/bằng/sau. Phạm vi bổ sung và lý do đã ghi ở mục Rủi ro, bằng chứng trong spike.md.
+- LR thật p5: 1 passed, 4 deselected (42,06 s), vòng 0 sạch; select 1,61 s, forced ref render 14,27 s;
+  settings/masks revert 100%, differences rỗng, selection_ok/exact true; người dùng xác nhận đúng p5.
+- Composite đã xem: ba khung mẫu/hiện tại/đích, dải màu, gamut; không chấm chất lượng phối màu ở phase này.
+- Full suite cuối: 455 passed, 1 fail tốc độ analyze (194,97 ms > 150 ms), chạy lại riêng 1 passed;
+  không nới ngưỡng. Kiểm tra trước chốt: 68 passed (7,43 s), gồm Lua, timestamp, lifecycle và tốc độ.
+- Review aggregate APPROVED 10/10. Server và plugin đổi nên cần restart cả Codex và Lightroom;
+  người dùng đã nghiệm thu bằng test độc lập trên plugin 0.5.19.
 
 ### Next immediate action
-Phase 23b (sửa `SELECTION_FAILED` p5): thêm log ở mọi `h.fail('SELECTION_FAILED')` của `Refs.lua`, tái hiện, sửa gốc.
+Phase 23b được chốt trong một commit; không push. Phase tiếp theo là
+`phase-24-target-draft-scope` (chưa bắt đầu): đọc file phase, phần spec liên quan và ghi chú spike
+trước khi đặt active. Không thực thi phase 24 trong lượt chốt 23b.

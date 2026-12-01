@@ -33,9 +33,24 @@ Phase 23 (S6). Chặn phase 30 và 33.
 
 ## Acceptance criteria
 
-- [ ] Ghi chú root cause (1–3 dòng, có dẫn log S6) trong `plans/lr-color-skills/spike.md` dòng S6.
-- [ ] Test hồi quy mới fail trên code cũ (agent ghi lại output) và xanh sau sửa; `pytest server/tests -q` xanh.
-- [ ] **Cổng:** trên LR thật, vòng 0 của p5 chạy sạch một lần (không `SELECTION_FAILED`, `restored: true`, ảnh đang chọn đúng ảnh người dùng); `revert_last` 100%.
+- [x] Ghi chú root cause (1–3 dòng, có dẫn log S6) trong `plans/lr-color-skills/spike.md` dòng S6.
+- [x] Test hồi quy mới fail trên code cũ (agent ghi lại output) và xanh sau sửa; `pytest server/tests -q` xanh.
+- [x] **Cổng:** trên LR thật, vòng 0 của p5 chạy sạch một lần (không `SELECTION_FAILED`, `restored: true`, ảnh đang chọn đúng ảnh người dùng); `revert_last` 100%.
+
+## Kết quả nghiệm thu (2026-12-01)
+
+- Root cause có log S6 và test Lua production đỏ→xanh; xem dòng S6 và mục phase 23b trong `spike.md`.
+- Full suite: 455 passed, 1 fail tốc độ analyze (194,97 ms > 150 ms); chạy lại riêng 1 passed,
+  giữ nguyên ngưỡng theo AGENTS.md. Kiểm tra tập trung trước chốt: 68 passed (7,43 s),
+  gồm Lua, ba ranh giới timestamp hoàn tác, lifecycle và test tốc độ analyze.
+- LR thật, plugin 0.5.19: `test_real_p5_round_zero` → 1 passed, 4 deselected (42,06 s);
+  vòng 0 sạch, `restored=true`, `revert_last` settings/masks 100%, differences rỗng,
+  `selection_ok=true`, `exact=true`; người dùng xác nhận vẫn chọn đúng p5.
+- Composite `spike/out/lr-color/p5-round0.jpg` đã được xem: đủ ba khung mẫu/hiện tại/đích,
+  dải màu và biểu đồ gamut. Đây là nghiệm thu luồng vòng 0/hoàn tác, không chấm chất lượng phối màu.
+- Test hồi quy dùng `spike/test_refs_diagnostics.py` chạy trực tiếp Lua, thay mở rộng fake Python
+  vốn không thực thi logic selection Lua. Thêm sửa tối thiểu blocker timestamp trùng ở `revert_last`
+  và hồi quy ranh giới vì blocker này làm hỏng tiêu chí hoàn tác 100% của phase.
 
 ## Risks / open questions
 

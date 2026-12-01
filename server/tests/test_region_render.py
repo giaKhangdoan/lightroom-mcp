@@ -160,6 +160,86 @@ def test_real_user_regions():
 
 
 @pytest.mark.lr
+def test_real_p5_round_zero():
+    import base64
+    import json
+
+    root = os.environ.get('LRSM_REF_DIR')
+    if os.environ.get('LRSM_TEST_ALLOW_WRITES') != '1' or not root:
+        pytest.skip('Set LRSM_TEST_ALLOW_WRITES=1 and LRSM_REF_DIR')
+    reference = Path(root) / 'IMG_6431.png'
+    assert reference.is_file(), reference
+
+    async def check():
+        snapshot, baseline, photo, selection = None, None, None, None
+        verified, began = False, time.time()
+        try:
+            info = await app.bridge.call('ping')
+            assert info.get('catalog_allowed'), info
+            assert tuple(map(int, info['plugin_version'].split('.'))) >= (0, 5, 19), info
+            assert app.refs.normalized(info['catalog_path']) == app.refs.normalized(
+                r'E:\lr-test\StyleMatchTest\StyleMatchTest.lrcat'), info
+            photo = await app.selected()
+            assert photo['file_name'].lower() == 'p09_img_6420.png', photo
+            assert not app.session.open_styles(info['catalog_path']), 'Finish the existing style session first'
+            assert not app.operation_lock.locked() and app.pending_render is None
+            selection = await app.bridge.call('selection_state')
+            assert selection['module'] == 'develop' and selection['photos'] == [photo['photo_id']], selection
+            baseline = await app.stable_settings(photo['photo_id'])
+            async with app.operation_lock:
+                snapshot = await app.bridge.call('snapshot_create', photo_id=photo['photo_id'],
+                                                 name='Phase 23b p5 safety')
+                assert snapshot.get('snapshot_id'), snapshot
+                _, ref = await app.ensure_reference(reference)
+                ref_settings = await app.bridge.call('get_settings', photo_id=ref)
+                assert not ref_settings.get('MaskGroupBasedCorrections'), 'Reference has existing masks'
+                rendered = await app.render_regions(ref, photo['photo_id'])
+                print('p5 forced reference render:', rendered.get('timings_ms'), flush=True)
+                assert rendered.get('restored') is True, rendered
+                assert await app.bridge.call('selection_state') == selection
+                for rendered_path in rendered['renders'].values():
+                    Path(rendered_path).unlink(missing_ok=True)
+            result = await app.style_compare(str(reference), regions=['subject'], detail=True)
+            assert isinstance(result, list), result
+            body = json.loads(result[1].text)
+            assert body['round'] == 0, body
+            composite = Path(__file__).resolve().parents[2] / 'spike/out/lr-color/p5-round0.jpg'
+            composite.parent.mkdir(parents=True, exist_ok=True)
+            composite.write_bytes(base64.b64decode(result[0].data))
+            print('p5 round:', body['round'], 'composite:', composite, flush=True)
+            assert await app.bridge.call('selection_state') == selection
+            found = app.session.latest_style_open(info['catalog_path'], photo['photo_id'])
+            assert found and found[1]['started_at'] >= began, found
+            assert found[1]['start_settings'] == baseline
+            # Running this opt-in test authorizes undoing only the session it just created.
+            reverted = await app.revert_last(confirm=True)
+            print('p5 revert:', reverted, flush=True)
+            assert reverted.get('restored') == '100%' and reverted.get('masks_restored') == '100%', reverted
+            assert await app.stable_settings(photo['photo_id']) == baseline
+            assert await app.bridge.call('selection_state') == selection
+            verified = True
+            print('p5 summary: round=0 restored=100% masks_restored=100% selection_ok=true exact=true', flush=True)
+        finally:
+            try:
+                if snapshot and snapshot.get('snapshot_id') and not verified:
+                    await app.bridge.call('selection_restore')
+                    assert (await app.selected())['photo_id'] == photo['photo_id'], 'Select p5 before recovery'
+                    restored = await app.bridge.call('snapshot_restore', photo_id=photo['photo_id'],
+                                                    snapshot_id=snapshot['snapshot_id'])
+                    assert 'error' not in restored, restored
+                    assert await app.stable_settings(photo['photo_id']) == baseline
+                    assert await app.bridge.call('selection_state') == selection
+                    found = app.session.latest_style_open(info['catalog_path'], photo['photo_id'])
+                    if found and found[1]['started_at'] >= began:
+                        found[1]['status'] = 'reverted'
+                        app.save_session(*found)
+                    print('p5 safety snapshot restored; acceptance still failed', flush=True)
+            finally:
+                await app.bridge.close()
+    run(check())
+
+
+@pytest.mark.lr
 def test_real_click_during_reference():
     root = os.environ.get('LRSM_REF_DIR')
     if os.environ.get('LRSM_TEST_ALLOW_WRITES') != '1' or os.environ.get('LRSM_TEST_CLICK') != '1' or not root:

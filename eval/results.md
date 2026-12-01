@@ -140,3 +140,30 @@ Tiêu chí phase 22 (≥ 4/5 đạt, 0/5 chủ thể kỳ, ≤ 10 phút) **chưa
   `plans/lr-color-skills/spec.md` (để sau) cần mở rộng.
 - Lỗi phụ: SELECTION_FAILED khi chuyển sang ảnh mẫu (p5); p4 chọn cặp quá giống nhau.
 
+
+### Phase 23b — p5 selection + vòng 0 + hoàn tác (2026-12-01)
+
+Người dùng chạy `test_real_p5_round_zero` trên LrC 13.0.1, plugin 0.5.19, catalog thử;
+ảnh mẫu `IMG_6431.png`, ảnh chọn `p09_IMG_6420.png`. Kết quả **1 passed, 4 deselected,
+42,06 s**; `round=0`, không `SELECTION_FAILED`.
+
+| Phép đo | Kết quả |
+|---|---|
+| Forced reference render (không phụ thuộc cache) | 14,268 s |
+| Chọn ảnh mẫu | 1,610 s |
+| Tạo Subject | 7,746 s |
+| Render base / Subject | 0,531 / 0,501 s |
+| Ghi exposure mask đo vùng | 2,171 s |
+| Dọn mask / khôi phục selection | 0,416 / 1,294 s |
+| `revert_last` slider / mask | 100% / 100%, hai danh sách khác biệt rỗng |
+| Readback toàn bộ baseline / selection | `exact=true`, `selection_ok=true`; người dùng xác nhận vẫn chọn p5 |
+
+Composite vòng 0: `spike/out/lr-color/p5-round0.jpg` (ảnh sinh cục bộ, git-ignored).
+Codex đã xem: đủ mẫu (toàn thân) / hiện tại (cận cảnh) / ảnh đích cùng cảnh,
+phần áo/hoa/chủ thể và dải palette render được; ô trắng góc trái là biểu đồ gamut của compositor.
+Đây là nghiệm thu đường chạy và khôi phục, chưa phải lượt chấm chất lượng phối màu phase 33;
+không cập nhật điểm p5 của phase 22 và không chỉnh hằng số trên cặp score.
+
+Phase 23b đạt cổng LR thật. Chi tiết nguyên nhân, hồi quy đỏ→xanh và test offline trong
+`plans/lr-color-skills/spike.md`; full suite trước có một ca tốc độ trượt rồi xanh khi chạy riêng,
+giữ nguyên ngưỡng; lượt focused cuối **68 passed (7,43 s)**. Review aggregate **10/10**.

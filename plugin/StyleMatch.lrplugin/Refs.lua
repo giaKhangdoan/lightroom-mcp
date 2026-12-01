@@ -10,6 +10,19 @@ return function(commands, h)
     local function id(photo)
         return photo and photo:getRawMetadata('uuid') or nil
     end
+    local function selectionLog(stage, detail)
+        -- Diagnostics must survive SDK yields and must not interfere with selection recovery.
+        tasks.pcall(function()
+            local logger = import 'LrLogger'
+            logger = logger('StyleMatch')
+            logger:enable('logfile')
+            logger:info('SELECTION_FAILED stage=' .. stage .. ' detail=' .. tostring(detail or ''))
+        end)
+    end
+    local function selectionFailure(stage, message)
+        selectionLog(stage)
+        h.fail('SELECTION_FAILED', message)
+    end
     local function collection(catalog)
         for _, item in ipairs(catalog:getChildCollections() or {}) do
             if item:getName() == collectionName then return item end
@@ -57,7 +70,9 @@ return function(commands, h)
                 until date.currentTime() - restoreStart >= 3
                 if module ~= view.getCurrentModuleName() then view.switchToModule(module) end
             end)
-            if not ok or not h.matches(commands.selection_state(), before, 0) then h.fail('SELECTION_FAILED') end
+            if not ok or not h.matches(commands.selection_state(), before, 0) then
+                selectionFailure('ref_import.restore')
+            end
         end
         if not writeOk then error(writeErr, 0) end
         if importError then h.fail('REF_IMPORT_FAILED', importError) end
@@ -104,8 +119,8 @@ return function(commands, h)
         if not allowed() then h.fail('CATALOG_NOT_ALLOWED') end
         if saved then h.fail('SELECTION_PENDING') end
         local catalog, photo = h.findPhoto(args.photo_id, false)
-        if not catalog:getTargetPhoto() then h.fail('SELECTION_FAILED') end
-        if not catalog:getTargetPhoto() then h.fail('SELECTION_FAILED') end
+        if not catalog:getTargetPhoto() then selectionFailure('select_photo.no_target') end
+        if not catalog:getTargetPhoto() then selectionFailure('select_photo.no_target_recheck') end
         local group = collection(catalog)
         if not group then h.fail('REF_COLLECTION_MISSING') end
         local found = false
@@ -122,23 +137,25 @@ return function(commands, h)
                 if not allowed() then h.fail('CATALOG_NOT_ALLOWED') end
                 attempts = attempts + 1
                 catalog:setSelectedPhotos(photo, {})
-                if id(catalog:getTargetPhoto()) == args.photo_id then break end
+                if id(catalog:getTargetPhoto()) == args.photo_id then
+                    -- A source change can briefly report the requested target before reverting it.
+                    tasks.sleep(0.1)
+                    if not allowed() then h.fail('CATALOG_NOT_ALLOWED') end
+                    if id(catalog:getTargetPhoto()) == args.photo_id then
+                        commands.ensureDevelop(photo, true)
+                        if id(catalog:getTargetPhoto()) == args.photo_id then return end
+                    end
+                end
                 tasks.sleep(0.1)
             until date.currentTime() - start >= 5
-            if id(catalog:getTargetPhoto()) ~= args.photo_id then h.fail('SELECTION_FAILED') end
-            commands.ensureDevelop(photo, true)
+            selectionLog('select_photo.timeout', 'attempts=' .. tostring(attempts))
+            h.fail('SELECTION_FAILED')
         end)
         if not ok then
-            pcall(function()
-                local target = catalog:getTargetPhoto()
-                local path = target and target:getRawMetadata('path') or 'nil'
-                local logger = import 'LrLogger'
-                logger = logger('StyleMatch')
-                logger:enable('logfile')
-                logger:info('SELECTION_FAILED selected.error=' .. tostring(type(err) == 'table' and err.code or err)
-                    .. ' attempts=' .. tostring(attempts) .. ' last_target_path=' .. tostring(path))
-            end)
+            selectionLog('select_photo.error', 'type=' .. type(err) .. ' attempts=' .. tostring(attempts))
             local restoreOk, restore = tasks.pcall(commands.selection_restore, {}, allowed)
+            selectionLog('select_photo.restore', 'restored='
+                .. tostring(restoreOk and restore.restored or false))
             return {selected = false, error = tostring(type(err) == 'table' and err.code or err),
                 restored = restoreOk and restore.restored or false, ms = (date.currentTime() - start) * 1000}
         end
@@ -202,7 +219,7 @@ return function(commands, h)
                 local selected = timed('select', function() return commands.select_photo(args, allowed) end)
                 if not selected.selected then
                     if not selected.restored then h.fail('SELECTION_RESTORE_FAILED') end
-                    h.fail('SELECTION_FAILED', selected.error)
+                    selectionFailure('region_render.select', selected.error)
                 end
                 switched, entered = true, true
                 injected('select')
@@ -380,7 +397,7 @@ return function(commands, h)
                 timings.select_ms = selected.ms
                 if not selected.selected then
                     outcome.restored = selected.restored
-                    h.fail('SELECTION_FAILED', selected.error)
+                    selectionFailure('region_probe.select', selected.error)
                 end
                 switched = true
             end

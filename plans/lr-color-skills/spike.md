@@ -51,7 +51,7 @@ $env:LRSM_TEST_ALLOW_WRITES='1'
 | S3 | Trung vị (ms) masks_write / render 1024 / get_settings: N=4: 156/1031/15; 6: 141/1047/15; 8: 188/1047/16; 10: 172/1063/16; JSON 5,6–9,8 KB → tổng ≈ 1,25 s ≪ 15 s | GO, `MASK_LIMIT` = 10 | 29a (D8) | |
 | S4 | Cả hai phương án (Subject trừ khỏi toàn ảnh / Subject `MaskInverted`) được LR nhận, cho kết quả **giống hệt**; bản sao Subject giữ `MaskDigest`, không cần Update AI (`ai_masks_pending` 0). Số đo (alpha từ −1 EV): d14_1 người 2,4%, nền 62%; d14_2 người 13,8%, nền 86% — **không tin được**: vùng mơ hồ 43–51% vì nền tối gần như không đổi ở −1 EV. Mắt người dùng: đúng phần lớn cả hai ảnh, hụt vài chi tiết nhỏ sát chủ thể (vùng Subject AI ôm thêm), d14_2 phần gần chủ thể chưa trọn | GO có điều kiện: dùng `MaskInverted` (1 thành phần); 29a cho Codex bù vùng sát chủ thể bằng `mask_range`, và đổi cách đo nghiệm thu (không dùng alpha −1 EV trên nền tối) | 29a | d14_1, d14_2: đúng phần lớn, hụt chi tiết nhỏ sát người |
 | S5 | Đo trên da mà mask thực phủ, đổi qua `mask_set`. **d14_1, People** (1.160 px phủ / 4.177 px da): Temp +20 → Δb* +7,7, Δa* +1,5 (0,38 b*/đv); Temp −20 → Δb* −8,4; Tint +20 → Δa* +2,2, Δb* −2,2 (0,11 a*/đv); Sat −20 → ΔC −5,0 (0,25/đv); Exposure +0,2 → ΔL +3,3 (16 L/EV). **d14_2, `mask_range` da** (People không có; 2.419/4.013 px): Temp +20 → Δb* +2,4; Tint +20 → Δa* +0,7; Sat −20 → ΔC −1,3; Exposure +0,2 → ΔL +1,0 — chỉ ≈ 1/3 mask People vì mask Color Range mềm. Độ phủ `mask_range` da sau Temp toàn ảnh +20: d14_1 +1,3%, d14_2 −3,8% (< 10%); revert 100% | GO | 29b | |
-| S6 | Tái hiện 1/1: `region_render` → `SELECTION_FAILED` sau 2,1 s, hint rỗng, ảnh mẫu `IMG_6431.png` đã import (reused), selection trước/sau giống nhau, khôi phục 100%. Dòng log chi tiết mới (nhánh pcall của `select_photo`) **không xuất hiện** → lỗi phát ra ở chỗ khác (ứng viên: `Refs.lua:107–108` kiểm `getTargetPhoto()` trước khi chọn, hoặc `h.fail` ngoài pcall) | Tái hiện được | 23b | |
+| S6 | 0.5.17: lỗi sau 2,1 s, import reused, restore 100%. **0.5.18 (2026-12-01 10:56:55):** `select_photo.timeout attempts=1`, tổng 1.658,1 ms; `restored=true`, snapshot `restored_exact=true`. Root cause trong `select_photo`: target khớp tạm → break, lần đọc ngoài loop mất khớp → fail sớm trước deadline 5 s. Test Lua tái hiện đỏ; 0.5.19 chuyển xác nhận sau Develop settle vào retry loop | GO: p5 vòng 0 sạch + hoàn tác 100% (2026-12-01) | 23b | 1 passed, 42,06 s |
 | S7 | p1, p2, p3 phát lại vòng cuối phase 22 → `s7/p{1,2,3}.npz` (start_lab, final_lab, subject_alpha 512×341); p6, p5 không có file phiên; revert khớp 100% cả 3 | GO (3 cặp, có p2) | 25a | |
 
 ## Kết luận cho các phase sau (2026-11-30)
@@ -59,5 +59,172 @@ $env:LRSM_TEST_ALLOW_WRITES='1'
 - **28:** ghi `CropAngle` được; UI hiện dấu ngược (SDK +2 = UI −2, nội dung xoay ngược chiều kim đồng hồ). LR tự thu crop và **không nở lại** khi về 0 → khi xoay/bỏ xoay phải ghi lại `CropLeft/Right/Top/Bottom`. Upright 1–4 dùng được một mình; 5 (Guided) vô dụng qua SDK. `add_light` sau xoay vẫn đúng khung crop. Key mới chưa có giới hạn bước → 28 tự chặn trong `lr_set_settings`.
 - **29a:** curve kênh trong mask dùng key `RedCurve`/`GreenCurve`/`BlueCurve` **và** `ExtendedRedCurve`… (cùng điểm, chuỗi `"x,y"`). `MASK_LIMIT` = 10 (vòng ≈ 1,3 s). Mask môi trường = bản sao Subject `MaskInverted`, không cần Update AI; vùng sát chủ thể Codex bù bằng `mask_range`; nghiệm thu bằng mắt + cách đo khác (alpha −1 EV không tin được trên nền tối).
 - **29b:** mask People ghi lại thô bị "chết" → chỉ đổi thông số qua `mask_set`. Với trần đề xuất |Temp|,|Tint| ≤ 8: mask People dịch da ≈ Δb* 3, Δa* 0,9; mask Color Range chỉ ≈ 1/3 → dùng gain theo loại mask, hoặc nới trần khi rơi về `mask_range`.
-- **23b:** `SELECTION_FAILED` phát ra ngoài nhánh pcall đã có log; thêm log ở mọi `h.fail('SELECTION_FAILED')` của `Refs.lua` trước khi kết luận nguyên nhân.
+- **23b (cập nhật 2026-12-01):** log 0.5.18 xác định `select_photo.timeout`, attempts=1,
+  tổng 1.658,1 ms < deadline 5 s. Lỗi retry: target khớp tạm làm thoát vòng lặp, lần đọc
+  ngay sau mất khớp thì fail sớm. 0.5.19 xác nhận lại sau Develop settle trong vòng retry;
+  đã qua cổng LR thật ngày 2026-12-01: vòng 0 p5 sạch, `revert_last` settings/masks 100%, selection đúng.
 - **25a:** dữ liệu thật p1, p2, p3 ở `spike/out/lr-color/s7/*.npz`.
+
+## Phase 23b — Điều tra S6 (2026-11-30, chưa chốt nguyên nhân)
+
+- `spike/out/lr-color/s6.jsonl`: lỗi `SELECTION_FAILED`, hint rỗng; trước/sau cùng ảnh
+  `p09_IMG_6420.png`, `restored_exact=true`. `StyleMatch.log:12327–12328`:
+  `ref_import status=ok ms=8.4` → `region_render status=SELECTION_FAILED ms=2116.2`.
+- `ref_copy` đổi PNG thành JPEG theo SHA1 trước import; log import thành công nên chưa có
+  bằng chứng lỗi do đuôi PNG/tên file/chuẩn hoá đường dẫn. Chưa loại lỗi chọn nguồn hoặc chờ selection.
+- Không có `selected.error` trong log chưa đủ loại nhánh pcall: log cũ đọc metadata `path`
+  trong `pcall` thường trước khi ghi, có thể tự lỗi/yield và mất log. Hai guard target rỗng
+  trước khi chọn cũng chưa có log. **Root cause gate chưa đạt; chưa sửa logic.**
+- Bản chẩn đoán 0.5.18 thêm nhãn nhánh tại mọi `SELECTION_FAILED`, log qua `LrTasks.pcall`,
+  không ghi path/nội dung ảnh. Chờ người dùng chạy lại S6; test root bug đỏ→xanh và cổng
+  vòng 0 p5 sạch + revert 100% còn chờ bằng chứng này.
+
+### Thu log S6 với 0.5.18 (đã chạy; xem kết quả 2026-12-01 bên dưới)
+
+1. Trong Plug-in Manager, kiểm tra plugin trỏ tới `E:\lightroom-mcp\plugin\StyleMatch.lrplugin`.
+   Thoát hẳn Lightroom rồi mở lại, kiểm tra version 0.5.18. Mở catalog thử
+   `E:\lr-test\StyleMatchTest\StyleMatchTest.lrcat`, tắt XMP auto-write.
+2. Chọn `p09_IMG_6420.png` trong Develop; bảo đảm ảnh mẫu `E:\lr-test\refs\IMG_6431.png` có sẵn.
+3. Trong PowerShell chạy:
+
+   ```powershell
+   Set-Location E:\lightroom-mcp
+   $env:PYTHONUTF8='1'
+   $env:LRSM_TEST_ALLOW_WRITES='1'
+   $env:LRSM_REF_DIR='E:\lr-test\refs'
+   .venv\Scripts\python.exe spike/lr_color_spike.py s6
+   ```
+
+4. Không chạm Lightroom khi chạy. Kiểm tra sau khi xong vẫn chọn `p09_IMG_6420.png`;
+   dòng `restore` mới nhất trong `s6.jsonl` phải có `restored_exact: true`.
+   Nếu `false`, dừng và báo ngay, không chạy lượt tiếp theo.
+5. Gửi `spike/out/lr-color/s6.jsonl`, xác nhận ảnh chọn, và các dòng log mới:
+
+   ```powershell
+   $logPath = 'C:\Users\khang\OneDrive - khangdeptrai23\Documents\LrClassicLogs\StyleMatch.log'
+   Get-Content -LiteralPath $logPath -Tail 180 |
+       Select-String 'SELECTION_FAILED|cmd=ref_import|cmd=region_render'
+   ```
+
+Script có snapshot và tự khôi phục trong `finally`; không dùng `pytest -k p5` lúc này vì
+`test_region_render.py` hiện chưa có test tên p5. Đây là lượt thu bằng chứng, chưa nghiệm thu phase.
+
+### Kiểm chứng offline bản chẩn đoán 0.5.18
+
+- Test chẩn đoán trên code cũ: 6 failed, 2 passed (0,16 s): thiếu nhãn nhánh và log cũ chứa path.
+  Sau sửa, `spike/test_refs_diagnostics.py` + `spike/test_plugin_lua.py`: 54 passed (0,30 s).
+  Đây là kiểm thử log/cleanup, **chưa phải hồi quy nguyên nhân lỗi p5**.
+- Bộ tập trung gồm refs/region_render/Lua: 62 passed, 4 skipped (18,68 s), trước khi bổ sung
+  ca SDK exception thứ chín; ca mới đã được kiểm trong bộ Lua và suite đầy đủ.
+- `.venv\Scripts\python.exe -m pytest server/tests spike -q -p no:faulthandler`:
+  **443 passed, 28 skipped, 2 deselected, 7 xfailed, 3 warnings**, 452,92 s.
+  Ba warning DFO-LS `maxfun <= npt` tại test_session; không có test tốc độ trượt, không nới assertion.
+- Review độc lập: không thấy lỗi code/guard/cleanup; đã sửa finding tài liệu về kết luận pcall
+  quá sớm trong dòng S6 và mục kết luận 23b. `git diff --check` sạch.
+- Giữ `phase-23b-p5-selection-fix` active; chưa commit phase vì chưa qua cổng LR thật.
+
+## Phase 23b — Sửa retry chọn ảnh (2026-12-01)
+
+- Bằng chứng người dùng + `StyleMatch.log:13560–13565` (plugin 0.5.18): import ok;
+  `select_photo.timeout attempts=1`, `select_photo.restore restored=true`, region_render 1.658,1 ms.
+  JSONL mới nhất vẫn chọn đúng p5, `restored_exact=true`.
+- Cổng nguyên nhân: deadline 5 s chưa hết mà đã timeout sau một lần thử; code chỉ có thể
+  break sớm khi target khớp, rồi query ngoài loop mất khớp. Lua stub tái hiện chính xác:
+  `selected=false error=SELECTION_FAILED restored=true attempts=1 elapsed=0`.
+  Lỗi là fail ngoài retry khi selection tạm thay đổi, không phải PNG/path. Chưa đoán cơ chế nội bộ LR.
+- 0.5.19: sau candidate match, chờ một tick 0,1 s và xác nhận lại target/guard trước
+  `ensureDevelop` thật; xác nhận tiếp sau Develop settle ngay trong retry loop. Mất khớp thì
+  thử tiếp, chỉ timeout sau deadline hiện có. Không tăng timeout hay bỏ guard/restore.
+  `region_probe` dùng chung `select_photo` nên cũng nhận sửa này.
+- Hồi quy chạy trực tiếp Lua thật, không mở rộng fake Python vốn không thực thi selection Lua:
+  trước sửa **3 failed, 10 passed (0,22 s)**; hai ca ref→user/nil fail
+  `Transient reference selection must retry instead of failing early`, ca dao động fail
+  `A transient match must not consume the retry deadline early`.
+- Review phát hiện bản sửa vòng đầu có thể vào `ensureDevelop` quá sớm rồi chờ hết 5 s;
+  regression dùng hàm production thật đỏ **3 failed, 14 passed (0,16 s)** trước khi thêm tick.
+  Sau sửa: bộ Lua **63 passed (0,30 s)**; gồm mất target trong settle, target ổn định, giữ lỗi
+  `NEEDS_DEVELOP` thật, guard mất quyền tạm/vĩnh viễn và cleanup. Review lại **APPROVED 10/10**.
+- Bộ tập trung refs/region_render/Lua: **71 passed, 5 skipped (19,34 s)** trước ca guard candidate
+  cuối cùng; ca này đã xanh trong bộ Lua. Cổng LR thật chưa chạy; giữ phase `active`, chưa commit.
+
+### Nghiệm thu phase 23b với plugin 0.5.19 (đã chạy 2026-12-01)
+
+1. Thoát hẳn rồi mở lại **cả Lightroom và app Codex** (server có sửa blocker hoàn tác);
+   kiểm tra plugin 0.5.19. Mở catalog thử như trên,
+   chọn duy nhất `p09_IMG_6420.png` trong Develop; không có phiên style đang mở.
+2. Lệnh dưới đây chủ động cho phép ghi thử và **tự hoàn tác bằng `revert_last(confirm=True)`
+   chỉ phiên vừa tạo**. Test tạo snapshot dự phòng trước mọi ghi; không chạm LR lúc chạy.
+
+   ```powershell
+   Set-Location E:\lightroom-mcp
+   $env:PYTHONUTF8='1'
+   $env:LRSM_TEST_ALLOW_WRITES='1'
+   $env:LRSM_REF_DIR='E:\lr-test\refs'
+   .venv\Scripts\python.exe -m pytest server/tests/test_region_render.py -m lr -k p5 -q -s -p no:faulthandler
+   ```
+
+3. Mong đợi: `1 passed`, summary `round=0 restored=100% masks_restored=100% selection_ok=true exact=true`;
+   vẫn chọn đúng p5, thông số/mask trở về như trước. Composite ở
+   `spike/out/lr-color/p5-round0.jpg` để xem cùng số đo khi báo kết quả.
+4. Gửi toàn bộ output test và xác nhận ảnh đang chọn. Nếu lỗi, gửi thêm log theo lệnh ở trên;
+   nếu test báo không khôi phục được, dừng và giữ nguyên trạng thái để xử lý recovery.
+   Snapshot dự phòng tên bắt đầu `Phase 23b p5 safety`.
+
+### Lượt full suite 2026-12-01 và blocker hoàn tác
+
+- Lượt đầu sau sửa Lua: **451 passed, 2 failed, 29 skipped, 2 deselected, 7 xfailed,
+  3 warnings, 525,36 s**. `test_restart_after_process_killed` hết 25 s chờ evaluation;
+  chạy lại riêng **1 passed, 6,17 s**, giữ nguyên ngưỡng.
+- `test_session_lifecycle_and_detail` vẫn fail khi chạy riêng (3,82 s): mask còn sau revert.
+  JSON của pytest-849: style `last_activity_at` và phiên phụ `started_at` cùng
+  **1796098367.1549723**. So sánh `>` trong `revert_last` chọn phiên phụ, chỉ hoàn tác
+  Saturation và giữ Subject mask đã có trong baseline phiên phụ, dù trả `100%`.
+- Đã kiểm bản HEAD `9b460da` giải nén riêng trong TEMP (không chạm working tree):
+  test có thể xanh với clock thường (3,83 s), nhưng ép clock cùng tick làm fail đúng
+  assertion mask (3,65 s). Python production và test này chưa đổi khi phát hiện lỗi;
+  fake Python không chạy Lua. Đây là blocker hoàn tác đã có từ trước, không phải hồi quy Lua.
+- Sửa tối thiểu điểm phân xử timestamp bằng nhau là cần thiết để đạt acceptance hoàn tác 100%
+  và full suite xanh của phase; thêm hồi quy xác định tại ba phía của ranh giới timestamp.
+  Không nới assertion hay chèn sleep vào test để né lỗi.
+
+- Blocker timestamp: `revert_last` ưu tiên phiên style khi thời điểm hoạt động **bằng hoặc sau**
+  thời điểm mở phiên phụ (`>=`), vì phiên phụ thừa hưởng chỉnh sửa style. Ranh giới trước giữ
+  hành vi chỉ hoàn tác phiên phụ. Hồi quy JSON timestamp cố định: code cũ
+  **1 failed, 2 passed (4,66 s)** ở `same-tick` (`assert -20 == 0`); sau sửa nhóm 7 test
+  (ba ranh giới + lifecycle/restart/pin/manual drift) **7 passed (12,19 s)**.
+- Có sửa server: người dùng phải thoát hẳn app Codex rồi mở lại để bỏ tiến trình MCP cũ,
+  ngoài việc khởi động lại Lightroom với plugin 0.5.19.
+
+### Kết quả cuối trước nghiệm thu LR (2026-12-01)
+
+- Full suite sau sửa blocker: **455 passed, 1 failed, 29 skipped, 2 deselected,
+  7 xfailed, 3 warnings (570,66 s)**. Chỉ fail test tốc độ
+  `test_analyze_512px_is_under_150ms`: median 194,97 ms > 150 ms.
+  Chạy lại riêng cùng assertion **1 passed (1,65 s)**; không nới ngưỡng.
+  Test lifecycle hoàn tác và subprocess trước đó đều xanh ở lượt full này.
+- Bộ Lua cuối: **63 passed (0,30 s)**; 18 ca diagnostics/hồi quy dùng `ensureDevelop`
+  production thật. Bộ hoàn tác timestamp: **7 passed (12,19 s)**.
+- Review lại aggregate Lua + blocker server: **APPROVED 10/10**; tự review guard,
+  error dict, snapshot/finally/revert, log không path; `git diff --check` sạch.
+- **Chưa chạy test LR thật**, chưa có composite p5 mới, chưa đánh dấu acceptance cổng LR.
+  Phase giữ `active`; chưa commit/push. Lệnh nghiệm thu 0.5.19 ở trên tự hoàn tác phiên vừa tạo.
+
+
+### Nghiệm thu LR thật và chốt phase 23b (2026-12-01)
+
+Người dùng chủ động chạy `pytest server/tests/test_region_render.py -m lr -k p5 -q -s
+-p no:faulthandler` trên catalog thử, plugin 0.5.19, và gửi output:
+
+- **1 passed, 4 deselected in 42.06s**; `p5 round: 0`, không `SELECTION_FAILED`.
+- Forced reference render: tổng **14,268488 s**, chọn ảnh **1,610259 s**,
+  tạo Subject **7,745754 s**, khôi phục selection **1,293579 s**.
+  Test đã xác nhận `restored=true` và selection trước/sau giống nhau, kể cả khi có cache vùng.
+- `revert_last`: `restored='100%'`, `differences=[]`, `masks_restored='100%'`,
+  `mask_differences=[]`. Summary: `selection_ok=true`, `exact=true`.
+  Người dùng xác nhận vẫn chọn đúng `p09_IMG_6420.png`.
+- Composite **`spike/out/lr-color/p5-round0.jpg`** đã được xem: đủ mẫu/hiện tại/đích,
+  dải màu và inset gamut. Không dùng lượt vòng 0 này để kết luận chất lượng phối màu phase 33.
+- Kiểm tra tập trung trước chốt: **68 passed (7,43 s)**, gồm bộ Lua production,
+  ba ranh giới timestamp, lifecycle hoàn tác và test tốc độ analyze. Full suite trước đó vẫn
+  được ghi đúng là 455 passed/1 fail tốc độ; lượt riêng xanh, không nới ngưỡng.
+- Đủ ba acceptance phase 23b; đánh dấu hoàn tất. Phase 24 chưa bắt đầu.

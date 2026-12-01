@@ -2011,8 +2011,9 @@ async def revert_last(confirm: bool = False) -> dict:
             style_found = session.latest_style_revert(info['catalog_path'], photo['photo_id'])
             empty_session = (found and not found[1].get('style') and not found[1].get('written_keys')
                              and not found[1].get('masks_touched'))
+            # Later sessions inherit style edits; prefer the encompassing undo on the same clock tick.
             if style_found and (not found or empty_session or style_found[1]['style'].get('last_activity_at',
-                                   style_found[1]['style'].get('last_compare_at', 0)) > found[1]['started_at']):
+                                   style_found[1]['style'].get('last_compare_at', 0)) >= found[1]['started_at']):
                 found = style_found
             if not found:
                 raise BridgeError('NO_SESSION')
