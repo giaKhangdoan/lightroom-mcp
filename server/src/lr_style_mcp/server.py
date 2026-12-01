@@ -26,7 +26,6 @@ from .fingerprint import analyze, hints, L_BINS
 from .imaging import (ReferenceImageError, compose_side_by_side, compose_panels, load_image, read_crs_xmp,
                       srgb_to_lab, lab_to_srgb)
 from .match import match, load_gains, match_params, draft_settings, draft_tone_hsl, SKIN_RISKY_KEYS
-from scipy.ndimage import laplace
 from . import session, refs, style, target
 
 TEMP = Path(tempfile.gettempdir()) / 'lr-style-mcp'
@@ -52,6 +51,8 @@ Look at the composite image style_compare returns on every round before deciding
 from code, display that image (e.g. image(...)) instead of printing only the JSON text.
 Run style_compare, write a style card and plan, optionally style_draft, then adjust globally and compare.
 Adjust background/sky/subject masks, compare, then harmonise the subject; repeat until stop_suggested.
+Do not report completion while qc_blocking is nonempty. Use skin_check only after inspecting the composite;
+it records a visual skin check for that round and only clears skin_qc_unavailable.
 Report the result, then only on user feedback call style_feedback and continue. Use match_style only when
 the reference has a neutral grey area. Judge the composite; never restore solely for rising metrics.
 Restore only for failed skin or subject QC, or when the user dislikes the result.
@@ -508,6 +509,12 @@ async def lr_set_settings(settings: dict) -> dict:
             result = await bridge.set_settings(photo['photo_id'], settings)
             data['last_written_settings'] = result['readback']
             save_session(path, data)
+            state = data.get('style')
+            if state and (state.get('skin_start') is not None or state.get('qc_skin_present')):
+                risky = sorted(settings.keys() & SKIN_RISKY_KEYS)
+                if risky:
+                    result['skin_risky_keys'] = risky
+                    result['hint'] = 'These global colour keys can affect skin; compare skin QC after this edit.'
             return result
         except BridgeError as exc:
             return error(exc)
@@ -1460,25 +1467,57 @@ def compact_target_info(info):
 
 def measure_subject_qc(start, current, alpha):
     subject = style.region_weights(alpha, current.shape[:2]).get('subject')
-    if subject is None or not np.any(subject > .5):
-        return None
-    mask = subject > .5
-    shift = float(np.median(current[..., 0][mask]) - np.median(start[..., 0][mask]))
-    before = float(np.mean(np.abs(laplace(start[..., 0]))[mask]))
-    after = float(np.mean(np.abs(laplace(current[..., 0]))[mask]))
-    ratio = after / before if before > 1e-9 else 1.0
-    return {'median_l_shift': round(shift, 2), 'local_contrast_ratio': round(ratio, 3),
-            'darker': shift < -3, 'softer': ratio < .85}
+    return style.subject_qc(start, current, subject)
+
+
+def qc_archive_arrays(masks):
+    shape = masks['neutral'].shape
+    arrays = {'qc_skin_source': np.asarray(masks['skin_source'])}
+    for name in ('skin', 'neutral', 'scene', 'subject'):
+        mask = masks[name]
+        arrays['qc_' + name] = np.asarray(mask, dtype=bool) if mask is not None else np.zeros(shape, bool)
+        if name in ('skin', 'subject'):
+            arrays['qc_' + name + '_present'] = np.asarray(mask is not None)
+    return arrays
+
+
+def archive_qc_masks(archive, start):
+    if 'qc_skin_source' in archive:
+        masks = {'skin_source': str(archive['qc_skin_source'])}
+        for name in ('skin', 'neutral', 'scene', 'subject'):
+            present = name not in ('skin', 'subject') or bool(archive['qc_' + name + '_present'])
+            masks[name] = archive['qc_' + name].astype(bool) if present else None
+        return masks
+    alpha = archive['cur_subject'] if 'cur_subject' in archive else None
+    if alpha is not None:
+        alpha = style.region_weights({'subject': alpha}, start.shape[:2])['subject']
+    return style.qc_masks(start, alpha)
+
+
+def style_qc(start, now, masks, settings, skin_check=None):
+    measured = style.qc_flags(start, now, masks, settings)
+    blocking = list(measured['blocking'])
+    if skin_check and 'skin_qc_unavailable' in blocking:
+        blocking.remove('skin_qc_unavailable')
+    skin = measured['skin']
+    compact_skin = ({name: {key: round(value, 1) for key, value in skin[name].items()}
+                     for name in ('start', 'now')} if skin['start'] is not None else None)
+    compact = {'skin': compact_skin, 'skin_source': measured['skin_source'],
+               'neutral_cast': [round(value, 1) for value in measured['neutral_cast']['delta_ab']],
+               'subject_offtone': measured['subject_offtone']['flag'], 'subject': measured['subject']}
+    return compact, blocking, measured['advisory']
 
 
 @server.tool(description='Compare colour and a frozen target.\n\n' + REF_STYLE_WORKFLOW)
 async def style_compare(reference_path: str, regions: list[str] = ['subject'], detail: bool = False,
-                        restart: bool = False, brightness: str = 'keep'):
+                        restart: bool = False, brightness: str = 'keep', skin_check: str | None = None):
     """Compare colour and a frozen target. Use restart only when the user asks to start over."""
     if (not isinstance(regions, list) or not regions
             or any(kind not in ('subject', 'sky') for kind in regions) or len(set(regions)) != len(regions)
-            or brightness not in ('keep', 'match')):
+            or brightness not in ('keep', 'match')
+            or (skin_check is not None and (not isinstance(skin_check, str) or len(skin_check.strip()) < 20))):
         return error(BridgeError('INVALID_ARGUMENT'))
+    skin_check = skin_check.strip() if skin_check is not None else None
     if operation_lock.locked() or pending_render is not None:
         return error(BridgeError('BUSY'))
     started, render_path, deleted = time.monotonic(), None, []
@@ -1607,6 +1646,8 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                 arrays = {'reference': reference.rgb, 'start': cur_lab, 'target': goal}
                 for prefix, mapping in (('ref_', ref_regions['regions']), ('cur_', cur_regions['regions'])):
                     arrays.update({prefix + k: v for k, v in (mapping or {}).items()})
+                subject = style.region_weights(cur_regions['regions'], cur_lab.shape[:2]).get('subject')
+                arrays.update(qc_archive_arrays(style.qc_masks(cur_lab, subject)))
                 style_archive(path, arrays)
                 now = time.time()
                 data['style'] = {'style_photo_id': photo['photo_id'], 'ref_sha1': sha,
@@ -1631,6 +1672,12 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
             with np.load(path.with_suffix('.style.npz'), allow_pickle=False) as archive:
                 reference_rgb, start_lab, goal = archive['reference'], archive['start'], archive['target']
                 ref_alpha = {k[4:]: archive[k] for k in archive.files if k.startswith('ref_')} or None
+                qc_masks = archive_qc_masks(archive, start_lab)
+                migrated = ({key: archive[key] for key in archive.files}
+                            if 'qc_skin_source' not in archive else None)
+            if migrated is not None:
+                migrated.update(qc_archive_arrays(qc_masks))
+                style_archive(path, migrated)
             # Kept apart from the compressed archive: rewriting that every round cost ~3 s.
             np.save(path.with_suffix('.current.npy'), cur_lab.astype(np.float32))
             current_alpha = usable_regions(current_regions(data)['regions'], cur_lab.shape[:2])
@@ -1650,17 +1697,21 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
             start_hue = data['style'].get('skin_start')
             ok = skin_ok(hue, start_hue)
             median_shift = float(np.median(cur_lab[..., 0]) - np.median(start_lab[..., 0]))
-            subject_qc = measure_subject_qc(start_lab, cur_lab, current_alpha)
             current = await bridge.call('get_settings', photo_id=photo['photo_id'])
             if session.differences(current, data['last_written_settings'], bridge.keys):
                 adopt_drift(path, data, current)
+            qc, qc_blocking, qc_advisory = style_qc(start_lab, cur_lab, qc_masks, current, skin_check)
+            data['style']['qc_skin_present'] = qc_masks['skin'] is not None
             keys = set(data['written_keys']) | {'MaskGroupBasedCorrections'}
             history = {'round': data['style']['round'], 'stage': data['style']['stage'], 't': time.time(),
                        'chroma_de': de, 'zone_distance': zone_distance, 'skin_hue': hue, 'skin_ok': ok,
+                       'qc_blocking': qc_blocking, 'qc_advisory': qc_advisory,
                        'median_l_shift': median_shift, 'settings': {k: current.get(k) for k in keys}}
+            if skin_check:
+                history['skin_check'] = skin_check
             stage_rounds = [r for r in previous_rounds if r.get('stage') == data['style']['stage']] + [history]
             eligible = [r for r in stage_rounds
-                        if r.get('skin_ok') is not False and r.get('zone_distance') is not None]
+                        if r.get('qc_blocking') == [] and r.get('zone_distance') is not None]
             best = min(eligible, key=lambda r: r['zone_distance'])['round'] if eligible else None
             stop = None
             if time.time() - data['style'].get('stage_started_at', data['style']['started_at']) >= 510:
@@ -1701,7 +1752,8 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                       'skin': {'hue': round(hue, 1) if hue is not None else None,
                                'start': round(start_hue, 1) if start_hue is not None else None, 'ok': ok},
                       'out_of_gamut': compact_outside[:6 if first else 3],
-                      'median_l_shift': round(median_shift, 1), 'subject_qc': subject_qc,
+                      'median_l_shift': round(median_shift, 1), 'subject_qc': qc['subject'],
+                      'qc': qc, 'qc_blocking': qc_blocking, 'qc_advisory': qc_advisory,
                       'masks': f"{len(data['tool_masks'])}/4", 'ai_masks_pending': ai_pending(current) or None,
                       'sliders': f"{len(data['written_keys'])}/25", 
                       'best_round': best, 'caps_hint': caps, 'stop_suggested': stop}
@@ -1756,8 +1808,20 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
                 data['style']['local_baselines'] = {}
             if first and data.get('restart_pending'):
                 data.setdefault('deleted_region_masks_log', []).extend(data.pop('restart_pending'))
+            payload = json.dumps(result, ensure_ascii=False, separators=(',', ':'))
+            if not first:
+                # QC and warnings take priority over optional comparison/step hints.
+                for key in ('caps_hint', 'out_of_gamut', 'zones'):
+                    while len(payload) > 2000 and result[key]:
+                        if isinstance(result[key], dict):
+                            result[key].popitem()
+                        else:
+                            result[key].pop()
+                        omitted = key + '_omitted'
+                        result[omitted] = result.get(omitted, 0) + 1
+                        payload = json.dumps(result, ensure_ascii=False, separators=(',', ':'))
             output = [Image(data=composite, format='jpeg').to_image_content(),
-                      TextContent(type='text', text=json.dumps(result, ensure_ascii=False, separators=(',', ':')))]
+                      TextContent(type='text', text=payload)]
             if first and not data['style'].get('rulebook_sent'):
                 output.append(TextContent(type='text', text=RULEBOOK))
                 data['style']['rulebook_sent'] = True
@@ -1806,6 +1870,8 @@ async def style_draft() -> dict:
             cur_lab = np.load(path.with_suffix('.current.npy'), allow_pickle=False)
             with np.load(path.with_suffix('.style.npz'), allow_pickle=False) as archive:
                 goal = archive['target']
+                qc_start = archive['start']
+                qc_masks = archive_qc_masks(archive, qc_start)
             alpha = usable_regions(current_regions(data)['regions'], cur_lab.shape[:2])
             regions = style.region_weights(alpha, cur_lab.shape[:2])
             weight = (regions.get('all', 0) + regions.get('background', 0) + regions.get('sky', 0)
@@ -1874,6 +1940,10 @@ async def style_draft() -> dict:
                 if not kept:
                     await journaled_set(path, data, photo['photo_id'], previous)
                     data['written_keys'] = written
+                draft_hue = (style.measure(lab_to_srgb(after_lab), alpha)['skin']['hue'] if kept
+                             else state['rounds'][-1].get('skin_hue'))
+                qc, qc_blocking, qc_advisory = style_qc(qc_start, after_lab if kept else cur_lab, qc_masks,
+                                                      data['last_written_settings'])
             except BaseException:
                 with anyio.CancelScope(shield=True):
                     await journaled_set(path, data, photo['photo_id'], previous)
@@ -1883,12 +1953,11 @@ async def style_draft() -> dict:
                     save_session(path, data)
                 raise
             state['round'] += 1
-            draft_hue = (style.measure(lab_to_srgb(after_lab), alpha)['skin']['hue'] if kept
-                         else state['rounds'][-1].get('skin_hue'))
             history = {'round': state['round'], 'stage': state['stage'], 't': time.time(),
                        'chroma_de': after_de if kept else before_de,
                        'zone_distance': after_zone if kept else before_zone,
                        'skin_hue': draft_hue, 'skin_ok': skin_ok(draft_hue, state.get('skin_start')),
+                       'qc_blocking': qc_blocking, 'qc_advisory': qc_advisory,
                        'settings': {k: data['last_written_settings'].get(k) for k in
                                     set(data['written_keys']) | {'MaskGroupBasedCorrections'}}}
             state['rounds'].append(history)
@@ -1897,6 +1966,7 @@ async def style_draft() -> dict:
             save_session(path, data)
             return {'settings': values, 'zone_distance': {'before': before_zone, 'after': after_zone},
                     'chroma_de': {'before': before_de, 'after': after_de}, 'kept': kept,
+                    'qc': qc, 'qc_blocking': qc_blocking, 'qc_advisory': qc_advisory,
                     'status': 'draft_kept' if kept else 'draft_rejected', 'skipped': skipped}
         except (BridgeError, ValueError, OSError, KeyError) as exc:
             return error(exc)

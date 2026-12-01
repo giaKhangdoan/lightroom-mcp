@@ -349,3 +349,47 @@ def test_ref_style_summary_table(tmp_path):
     assert any(line.startswith('| p2 | tune | chưa chạy') for line in lines)
     text = (tmp_path / 'results.md').read_text(encoding='utf-8')
     assert 'old' not in text and text.count('### ref-style (phase 22)') == 1 and 'keep' in text
+
+
+def test_qc_replay_reports_synthetic_flags_and_preserves_manual_notes(tmp_path):
+    folder = tmp_path / 's7'
+    folder.mkdir()
+    start = np.full((64, 64, 3), [60., 20 * np.cos(np.deg2rad(50)), 20 * np.sin(np.deg2rad(50))])
+    now = np.full_like(start, [66., 15 * np.cos(np.deg2rad(41)), 15 * np.sin(np.deg2rad(41))])
+    np.savez_compressed(folder / 'p2.npz', start_lab=start, final_lab=now,
+                        subject_alpha=np.ones(start.shape[:2]))
+    results = tmp_path / 'results.md'
+    results.write_text('# Existing evaluation\n\nKeep this manual note.\n', encoding='utf-8')
+    rows = eval_tool.qc_replay(folder, root=tmp_path)
+    assert len(rows) == 1 and rows[0]['pair'] == 'p2'
+    assert {'skin_pink', 'skin_pale'} <= set(rows[0]['qc_blocking'])
+    assert rows[0]['skin_source'] == 'subject'
+    text = results.read_text(encoding='utf-8')
+    assert 'Keep this manual note.' in text and 'skin_pink' in text and '| p2 |' in text
+    eval_tool.qc_replay(folder, root=tmp_path)
+    assert results.read_text(encoding='utf-8').count('| p2 |') == 1
+
+
+def test_qc_replay_cli_does_not_validate_unrelated_reference_pairs(tmp_path, monkeypatch):
+    import sys
+    folder = tmp_path / 's7'
+    folder.mkdir()
+    start = np.full((32, 32, 3), [60., 0., 0.])
+    np.savez_compressed(folder / 'p1.npz', start_lab=start, final_lab=start)
+    monkeypatch.setattr(sys, 'argv', ['run_eval.py', 'qc-replay', '--input-dir', str(folder),
+                                     '--output-dir', str(tmp_path)])
+    monkeypatch.setattr(eval_tool, 'check', lambda *args: pytest.fail('qc-replay must not validate pairs'))
+    assert eval_tool.main() == 0
+    assert 'skin_qc_unavailable' in (tmp_path / 'results.md').read_text(encoding='utf-8')
+
+
+def test_qc_replay_rejects_invalid_archive_without_overwriting_results(tmp_path):
+    folder = tmp_path / 's7'
+    folder.mkdir()
+    np.savez_compressed(folder / 'bad.npz', start_lab=np.zeros((16, 16, 3)),
+                        final_lab=np.zeros((8, 8, 3)))
+    results = tmp_path / 'results.md'
+    results.write_text('Manual evaluation must survive invalid replay data.\n', encoding='utf-8')
+    with pytest.raises(ValueError):
+        eval_tool.qc_replay(folder, root=tmp_path)
+    assert results.read_text(encoding='utf-8') == 'Manual evaluation must survive invalid replay data.\n'

@@ -174,9 +174,13 @@ bảng tương ứng chi tiết và luật da.
 
 ## [NEEDS CLARIFICATION]
 
-- [ ] Ngưỡng QC mới (Δab vùng trung tính, da bệch/hồng, lệch tông chủ thể) — đo trên 5 cặp phase 22 khi lập plan.
+- [x] Ngưỡng QC phase 25a (2026-12-01): vùng trung tính mean |Δab| > 6 (tham khảo);
+  da vàng h > 60°, h > h0 + 3° và (Δh > 6° hoặc Δb* > 6); da hồng h < 42° và h < h0 − 3°;
+  da bệch ΔL > 4 và C < 0,9·C0; lệch tông khi Δab chủ thể · Δab cảnh < 0 và |Δcảnh| ≥ 2.
+  Các ngưỡng tương đối với vòng 0; xem đầy đủ cờ tham khảo trong phase 25a và README.
 - [x] Bảng tương ứng chi tiết: **server tự tách** chi tiết trên cả hai ảnh (mask AI, mask theo màu, mask bộ phận người), đo màu từng phần và ghép cặp; Codex nhìn để xác nhận/đặt tên rồi quyết định (người dùng chọn 2026-11-29).
 - [x] Ví dụ FR-17: collection "Style Match – examples" trong catalog, 3–5 ảnh; tool đọc thông số Lightroom và render trước/sau.
 
 - [x] Ngưỡng đạt: 5 cặp ≥ 4/5, 0/5 chủ thể kỳ/da ám/bệch, ≤ 10 phút không tính chờ duyệt (người dùng chốt 2026-11-29).
-- [ ] Ngưỡng cờ `subject_darker` / `subject_softer` (đề xuất: L trung vị chủ thể giảm > 3; tương phản cục bộ giảm > 15%) — chốt khi lập plan, đo trên ảnh thật.
+- [x] Ngưỡng cờ `subject_darker` / `subject_softer` chốt ở phase 25a (2026-12-01), giữ số hiện có:
+  L trung vị chủ thể giảm > 3 là cờ chặn; tương phản cục bộ giảm > 15% (tỉ lệ < 0,85) là cờ tham khảo.

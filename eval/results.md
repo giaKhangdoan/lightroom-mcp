@@ -199,3 +199,39 @@ Phase 24 đạt đủ 4/4 acceptance. Test offline: focused target/draft **32 pa
 full suite **474 passed, 29 skipped, 2 deselected, 7 xfailed (439,13 s)**, không có fail.
 Review **10/10**. Không dùng smoke này để chấm E2E chép phong cách hoàn chỉnh:
 phép ghép màu nền toàn vùng vẫn dành cho phase 26b; không sửa cặp score hay hằng số.
+
+### Phase 25a — QC replay S7
+
+| cặp | nguồn da | L đầu→cuối | C đầu→cuối | h đầu→cuối | chặn | tham khảo |
+|---|---|---|---|---|---|---|
+| p1 | subject | 69.69→74.06 | 24.66→21.40 | 59.71→60.75 | skin_pale | neutral_cast |
+| p2 | subject | 58.87→54.56 | 20.48→10.90 | 53.08→63.67 | skin_yellow | neutral_cast, skin_desaturated |
+| p3 | subject | 72.76→72.79 | 17.91→18.92 | 54.53→56.54 | — | neutral_cast |
+
+### Phase 25a — Nghiệm thu QC (2026-12-01)
+
+Bảng replay S7 ở trên dùng baseline/vòng cuối phase22 đã lưu; **không chỉnh ảnh mới, không gọi Lightroom**.
+Có đủ p1/p2/p3. Cờ được đo trên mask da trong Subject đóng băng/co 2 px: 833 / 618 / 5.873 pixel.
+Codex đã xem các composite cục bộ `eval/out/qc-replay/p1.jpg`, `p2.jpg`, `p3.jpg`
+(trái baseline, phải vòng cuối cũ): p1 sáng/nhạt hơn; p2 chủ thể và cảnh mất sắc; p3 thay đổi ít.
+
+Người dùng duyệt 2026-12-01 cập nhật cổng S7 p2 thành **skin_yellow + skin_desaturated** theo
+số đo thực; không chỉnh ngưỡng hay ép cờ pink/pale để khớp nhãn cũ. P1 không bật skin_pink.
+Giữ định nghĩa skin_pink/skin_pale; ca tổng hợp L+6/C−25%/h50→41 kiểm cả hai bật.
+Hue hiện tại là median góc unwrap quanh baseline; p2 h53,08→63,67, không phải median tuyến tính
+sơ bộ64,60. Chroma p2 C20,48→10,90, L58,87→54,56, không thỏa định nghĩa pale ΔL>4.
+Không dùng cặp score để chỉnh hằng số; p3 chỉ báo số/cờ theo plan.
+
+- **Test cuối:** full suite 543 passed, 29 skipped, 2 deselected, 7 xfailed, 3 warning DFO-LS
+  có sẵn, 462,25 s. Không có test thất bại hoặc tốc độ trượt; không nới assertion.
+- **Focused:** 153 passed, 4 skipped, 81,68 s; review APPROVED 10/10.
+- **Hiệu năng:** QC ảnh1024 median119,39 ms ≤150 ms. Bản đầu~177–187 ms đã tối ưu
+  giảm cấp phát mean-shift theo mask, không thêm dependency/cache hay đổi phép đo.
+- **JSON:** normal1.928 ký tự giữ25caps; stressnhiềucờ trước2.072 làm testđỏ, sau sửa≤2.000.
+  Chỉ rút gọn hints tùy chọn với *_omitted; giữ đủ QC/cờ/counter, guard ghi không thay đổi.
+- **Rollback:** test QC error sau kept-write đỏ Temp0→5 còn giữ; sau chuyển hậu kiểm vào
+  transaction, settings/journal/history giữ nguyên khi lỗi, gỡ draft_stage, retry và revert100% xanh.
+
+Đủ 4/4 acceptance phase25a theo tiêu chí S7 đã được duyệt. Thêm skin_check vào style_compare,
+mask QC lưu .style.npz, best_round bỏ vòng có cờ chặn, lr_set_settings cảnh báo skin_risky_keys
+không chặn D6. Không sửa Lua; cần thoát hẳn app Codex rồi mở lại để dùng server/tool schema mới.

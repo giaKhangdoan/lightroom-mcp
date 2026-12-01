@@ -14,7 +14,7 @@ from PIL import Image, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'server' / 'src'))
-from lr_style_mcp import session
+from lr_style_mcp import session, style
 from lr_style_mcp.bridge import Bridge, BridgeError
 from lr_style_mcp.imaging import _as_srgb, delta_e2000, srgb_to_lab
 
@@ -405,6 +405,48 @@ def ref_style_summary(root=EVAL, sessions=None):
     return lines
 
 
+def qc_replay(folder=None, root=EVAL):
+    """Replay saved Lab arrays without Lightroom or changes to tuning thresholds."""
+    folder = Path(folder) if folder is not None else ROOT / 'spike/out/lr-color/s7'
+    root = Path(root)
+    rows = []
+    for path in sorted(folder.glob('*.npz')):
+        with np.load(path, allow_pickle=False) as archive:
+            start, final = archive['start_lab'], archive['final_lab']
+            if start.shape != final.shape or start.ndim != 3 or start.shape[-1] != 3:
+                raise ValueError(f'invalid Lab image shapes in {path.name}')
+            if not np.isfinite(start).all() or not np.isfinite(final).all():
+                raise ValueError(f'nonfinite Lab pixels in {path.name}')
+            subject = archive['subject_alpha'] if 'subject_alpha' in archive else None
+            masks = style.qc_masks(start, subject)
+            measured = style.qc_flags(start, final, masks)
+        rows.append({'pair': path.stem, 'skin_source': measured['skin_source'],
+                     'qc_blocking': measured['blocking'], 'qc_advisory': measured['advisory'],
+                     'skin': {key: measured['skin'][key] for key in ('start', 'now')}})
+    lines = ['', '### Phase 25a — QC replay S7', '',
+             '| cặp | nguồn da | L đầu→cuối | C đầu→cuối | h đầu→cuối | chặn | tham khảo |',
+             '|---|---|---|---|---|---|---|']
+    for row in rows:
+        skin = row['skin']
+        values = ([f"{skin['start'][key]:.2f}→{skin['now'][key]:.2f}" for key in ('L', 'C', 'h')]
+                  if skin['start'] is not None else ['—'] * 3)
+        lines.append(f"| {row['pair']} | {row['skin_source']} | " + ' | '.join(values)
+                     + ' | ' + (', '.join(row['qc_blocking']) or '—')
+                     + ' | ' + (', '.join(row['qc_advisory']) or '—') + ' |')
+    if not rows:
+        lines.append('| không có dữ liệu | — | — | — | — | — | — |')
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / 'results.md'
+    text = path.read_text(encoding='utf-8') if path.exists() else ''
+    marker = '\n### Phase 25a — QC replay S7\n'
+    if marker in text:
+        head, rest = text.split(marker, 1)
+        tail = rest.split('\n### ', 1)
+        text = head.rstrip('\n') + ('\n### ' + tail[1] if len(tail) > 1 else '')
+    path.write_text(text.rstrip('\n') + '\n' + '\n'.join(lines) + '\n', encoding='utf-8')
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='command', required=True)
@@ -412,8 +454,14 @@ def main():
     cap.add_argument('pair'); cap.add_argument('method', choices=('before', 'old', 'new'))
     sub.add_parser('blind'); sub.add_parser('summary'); sub.add_parser('draft')
     sub.add_parser('ref-style-summary')
+    qc = sub.add_parser('qc-replay')
+    qc.add_argument('--input-dir', type=Path, default=ROOT / 'spike/out/lr-color/s7')
+    qc.add_argument('--output-dir', type=Path, default=EVAL)
     args = parser.parse_args()
     try:
+        if args.command == 'qc-replay':
+            print(json.dumps(qc_replay(args.input_dir, args.output_dir), ensure_ascii=False, indent=2))
+            return 0
         if args.command == 'ref-style-summary':  # phase 22 pairs live in ref_pairs.json
             print('\n'.join(ref_style_summary()))
             return 0

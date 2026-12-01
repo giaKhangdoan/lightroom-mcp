@@ -208,7 +208,7 @@ Thứ tự gợi ý: **trước khi cook, hỏi người dùng các quyết đ�
 | 5 | HIGH | Mask da dự phòng khi không có Subject; `skin_qc_unavailable` chặn tới khi kiểm bằng mắt; test `regions=None` | 25a |
 | 6 | HIGH | Bảng thời gian trong SKILL.md; chạy thử p1 có bấm giờ ở 32; ví dụ ngoài đường chạy | 30, 31a, 32 |
 | 7 | HIGH | Restart sau xoay: khoá bảng theo vai trò + dải màu + mô tả; khớp lại im lặng; test fake | 26, 26b, 28 |
-| 8 | HIGH | Chạy cờ trên `s7/*.npz`; p2 bật `skin_pink`/`skin_pale`, p1 không bật `skin_pink` | 25a |
+| 8 | HIGH | Chạy cờ trên `s7/*.npz`; p2 bật `skin_yellow`/`skin_desaturated` (người dùng duyệt đổi 2026-12-01), p1 không bật `skin_pink`; pink/pale kiểm bằng dữ liệu tổng hợp | 25a |
 | 9 | MEDIUM | Test LR `skin_guard` ca hồng và bệch | 29b |
 | 10 | MEDIUM | Luật: chỉnh toàn ảnh xong trước `mask_range`; đo lại độ phủ sau `skin_guard`; S5 đo độ phủ | 23, 29b, 31a |
 | 11 | MEDIUM | Phương án B: nền trần ±8 L, nhãn khoảng lệch; nghiệm thu ≥ 3 L | 27 |
@@ -225,24 +225,26 @@ Thứ tự gợi ý: **trước khi cook, hỏi người dùng các quyết đ�
 <!-- Updated by cook automatically — do not edit manually -->
 
 **Last active:** 2026-12-01
-**Phase in progress:** Không có; phase-24-target-draft-scope đã hoàn tất.
-**Status:** Phase 24 passing, đủ 4/4 acceptance; phase 25a chưa bắt đầu.
+**Phase in progress:** Không có; phase-25a-qc-flags đã hoàn tất.
+**Status:** Phase 25a passing, đủ 4/4 acceptance; phase 25b chưa bắt đầu.
 
 ### Decisions made this session
-- [x] `phase-24-target-draft-scope`: D1 đã duyệt; ô mẫu thiếu giữ a*b*/L, metadata
-  fallback→skipped; ref_regions=None giữ hành vi cũ. Mốc tường vàng vẫn dành cho phase 26b.
-- Draft có da lọc SKIN_RISKY_KEYS trước step/budget/journal; WB incremental ±8 so với hiện tại,
-  biên làm tròn vào lưới slider để bridge không vượt trần. Temperature RAW Kelvin giữ chính sách cũ.
-- Hồi quy đỏ→xanh; focused 32 passed/1 skipped (24,52 s), README 6 passed;
-  full suite 474 passed, 29 skipped, 2 deselected, 7 xfailed (439,13 s), không có test thất bại.
-  Kiểm tra trước chốt target/draft/README: 38 passed/1 skipped (34,52 s), giữ nguyên assertion.
-- LR thật d14_1: 1 passed/17 deselected (44,61 s), draft 2,312 s, kept=true.
-  Da 4.083 pixel: ΔC +10,1910%, Δh +1,5236°; settings/masks revert 100%, differences rỗng,
-  selection_ok/exact true. Người dùng thấy da vẫn giữ gốc, chưa chỉnh nhiều.
-- Composite trước/sau/đích đã xem; không kết luận chất lượng phối màu nền của phase 26b.
-  Review aggregate APPROVED 10/10. Không sửa Lua/dependency, plugin vẫn 0.5.19.
+- [x] `phase-25a-qc-flags`: mask QC đóng băng trong archive; da dự phòng trung tâm luôn cần
+  skin_check ≥20 ký tự ở từng vòng. Ghi chú này chỉ gỡ skin_qc_unavailable, không gỡ lỗi đo được.
+- best_round chỉ chọn vòng có QC không bị chặn; cảnh báo skin_risky_keys không chặn ghi D6.
+  QC cũng nằm trong transaction draft, lỗi thì rollback exact và cho thử lại; không nới guard.
+- Người dùng duyệt 2026-12-01 tiêu chí S7 p2 yellow/desaturated theo số đo thực;
+  giữ nguyên định nghĩa pink/pale và test tổng hợp. Không chỉnh ngưỡng theo ảnh score.
+  S7 p1 pale/neutral, không pink; p2 yellow + desaturated/neutral; p3 chỉ neutral tham khảo.
+- Focused cuối 153 passed/4 skipped (81,68 s); full suite 543 passed, 29 skipped,
+  2 deselected, 7 xfailed, 3 warning DFO-LS có sẵn (462,25 s), không fail/tốc độ trượt.
+  QC ảnh 1024 median 119,39 ms; JSON ≤2.000 ký tự giữ QC/cờ/counter; review APPROVED 10/10.
+- Đã xem composite baseline/cuối phase 22 p1/p2/p3 và ghi replay ở eval/results.md.
+  Không chạy Lightroom thật trong phase 25a; không sửa Lua/dependency, plugin vẫn 0.5.19.
+- Đã push các commit trước tới `3652bbb` lên origin theo yêu cầu; phase 25a được chốt một commit.
+  Server có đổi: thoát hẳn Codex rồi mở lại trước khi dùng tool mới.
 
 ### Next immediate action
-Phase 24 chốt trong một commit; không push. Phase tiếp theo là `phase-25a-qc-flags`
-(chưa bắt đầu): đọc file phase, spec liên quan, spike và Session Notes trước khi đặt active.
-Không thực thi phase 25a trong lượt chốt phase 24.
+Phase 25a chốt trong một commit; push theo yêu cầu của người dùng trong lượt này.
+Phase tiếp theo `phase-25b-photo-qc` chưa bắt đầu: đọc phase, spec, spike và Session Notes
+trước khi đặt active. Không chạy Lightroom thật từ agent.

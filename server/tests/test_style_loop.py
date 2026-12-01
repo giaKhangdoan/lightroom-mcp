@@ -158,8 +158,13 @@ def test_stop_best_and_slider_cap(backend, monkeypatch, tmp_path):
         monkeypatch.setattr(app.target, 'chroma_delta_e', lambda *args: {'all': next(scores)})
         zones = iter([5.0, 3.0, 4.0, 4.0, 4.0])
         monkeypatch.setattr(app, 'style_differences', lambda *args: ([], next(zones)))
-        flags = iter([True, False, None, True, True])  # None = no skin found, still eligible
-        monkeypatch.setattr(app, 'skin_ok', lambda *args: next(flags))
+        flags = iter([[], ['skin_pink'], [], [], []])
+        original_qc = app.style.qc_flags
+        def controlled_qc(*args, **kwargs):
+            result = original_qc(*args, **kwargs)
+            result['blocking'] = next(flags)
+            return result
+        monkeypatch.setattr(app.style, 'qc_flags', controlled_qc)
         stops = []
         for i in range(5):
             result = await app.style_compare(str(ref))

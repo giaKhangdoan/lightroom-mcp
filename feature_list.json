@@ -312,8 +312,8 @@
   {
     "id": "phase-25a-qc-flags",
     "title": "Phase 25a — Cờ QC da, vùng trung tính, lệch tông trong `style_compare`",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-12-01: frozen QC masks, per-round visual skin check, blocking/advisory flags and risky-key warnings; S7 p1 not pink, p2 yellow+desaturated under user-approved criterion; 1024px QC median119.39ms, JSON <=2000 chars, focused153passed, full543passed/29skipped/7xfailed (462.25s), review10/10; no LR calls.",
     "user_visible_behavior": "",
     "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-25a-qc-flags.md",
     "notes": "",

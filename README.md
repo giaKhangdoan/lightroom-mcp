@@ -95,7 +95,7 @@ chỉ yêu cầu vùng `sky` khi cần. Bắt đầu vòng 0 mới chỉ khi ng�
 - `mask_person(parts)` tạo mask People theo bộ phận (facial_skin, eyebrows, body_skin, hair, lips, eye_sclera, iris_pupil, clothes) từ mask Subject. SDK của LrC 13.0.1 không tự cập nhật mask AI, nên server đưa Lightroom lên trước rồi gửi **Ctrl+Alt+U** (Update AI Settings) và chờ tính xong; chỉ gửi khi đúng cửa sổ Lightroom đang ở trên cùng, nếu không thì báo `ai_masks_pending` để người dùng tự bấm. Từ LrC 13.3 plugin áp qua preset để Lightroom tự cập nhật.
 - Mask AI dùng ID; `people` là `UNSUPPORTED`. `add_light` hỗ trợ gradient; toạ độ được chuyển về khung
   cảm biến gốc, phép chuyển với CropAngle khác 0 chưa được kiểm trên LR thật.
-- `style_compare(reference_path, regions=['subject'], detail=false, restart=false, brightness='keep')`
+- `style_compare(reference_path, regions=['subject'], detail=false, restart=false, brightness='keep', skin_check=None)`
   trả ảnh mẫu, ảnh hiện tại và ảnh đích cùng số đo. Chỉ yêu cầu `sky` khi cần; nếu Lightroom hiện
   “No sky detected”, bấm OK. Không thao tác Lightroom trong vòng đầu. Phiên ghim ảnh đang chọn trong
   30 phút từ lần so sánh cuối; để gỡ ghim, hoàn tác khi người dùng đồng ý, đợi hết hạn, hoặc dùng
@@ -105,6 +105,8 @@ chỉ yêu cầu vùng `sky` khi cần. Bắt đầu vòng 0 mới chỉ khi ng�
   vùng mẫu không đủ dữ liệu cũng giữ L hiện tại. Khi không có bản đồ vùng mẫu, vẫn dùng phân bố toàn ảnh mẫu.
   Ghép màu nền↔nền hiện vẫn theo toàn vùng; phần này được xử lý ở phase 26b.
 - `subject_qc` reports subject median lightness shift and local contrast ratio versus round 0.
+- Trong phiên style có da, `lr_set_settings` trả thêm `skin_risky_keys` và gợi ý kiểm tra da khi ghi
+  key màu rủi ro. Đây là cảnh báo (D6), không chặn lệnh ghi và không thay giới hạn bước hiện có.
 - `style_restore_round(round)` restores the settings and masks of a measured round in the current stage.
 - `style_feedback(note, strength=None, brightness=None, confirm=false)` continues after user feedback;
   confirm manual changes before using `confirm=true`, so revert still restores the original photo.
@@ -117,6 +119,40 @@ chỉ yêu cầu vùng `sky` khi cần. Bắt đầu vòng 0 mới chỉ khi ng�
   snapshot `StyleMatch …`. Hoàn tác mask có thể cần khôi phục snapshot trong **Develop** (nhấn D);
   kiểm tra `masks_restored` vì kết quả có thể chỉ một phần. Chỉ đồng ý `revert_last(confirm=true)`
   khi chấp nhận các thay đổi được nêu có thể bị xoá.
+
+## Cờ QC trong phiên phong cách
+
+`style_compare` trả `qc` (da, nguồn mask da, vùng trung tính, chủ thể so với cảnh và số đo chủ thể),
+`qc_blocking` và `qc_advisory`. Mask được đóng băng ở vòng 0; mọi thay đổi so với ảnh lúc đầu,
+không phạt riêng việc ảnh gốc vốn có da hồng. `best_round` bỏ các vòng có cờ chặn;
+không báo hoàn tất khi `qc_blocking` còn phần tử. Cờ tham khảo giúp chọn cách sửa, không tự chặn.
+Vòng sau giữ JSON trong 2.000 ký tự: ưu tiên đủ QC và cờ; có thể rút gọn gợi ý slider/vùng màu,
+ghi số mục lược bớt bằng trường `*_omitted`. Các giới hạn ghi thực tế vẫn được kiểm đầy đủ.
+
+Khi thiếu Subject, server dùng thành phần da lớn nhất có tâm trong 60% giữa ảnh làm mask dự phòng.
+Mask dự phòng hoặc không đo được da luôn bật `skin_qc_unavailable`. Sau khi nhìn ảnh ghép, gọi
+`style_compare(..., skin_check='mô tả da thực tế nhìn thấy trên ảnh ghép')` với ít nhất 20 ký tự
+(sau bỏ khoảng trắng đầu/cuối) để gỡ riêng cờ này **trong vòng đang đo**. Ghi chú được lưu cùng vòng;
+không gỡ các cờ da khác và không tự áp dụng cho những vòng sau.
+
+Trong bảng, `0` là số đo lúc đầu; Δ là hiện tại trừ lúc đầu. L, a*, b*, C là số đo Lab trên mask
+đóng băng; h tính bằng độ. Dấu `>`/`<` là so sánh nghiêm ngặt; `≥` bao gồm điểm biên.
+
+| Cờ | Mức | Điều kiện |
+| --- | --- | --- |
+| `skin_yellow` | Chặn | h > 60°, h > h0 + 3° và (Δh > 6° hoặc Δb* > 6). |
+| `skin_pink` | Chặn | h < 42° và h < h0 − 3°. |
+| `skin_pale` | Chặn | ΔL > 4 và C < 0,9 × C0. |
+| `subject_offtone` | Chặn | Δab chủ thể và Δab cảnh ngược hướng (tích vô hướng < 0), độ dịch cảnh ≥ 2. |
+| `subject_darker` | Chặn | L trung vị chủ thể giảm > 3. |
+| `skin_qc_unavailable` | Chặn | Chỉ có mask da dự phòng hoặc không có mask da, chưa có `skin_check` hợp lệ ở vòng này. |
+| `skin_desaturated` | Tham khảo | C < 0,8 × C0. |
+| `skin_flat` | Tham khảo | Tỉ lệ tương phản Laplace < 0,85 hoặc dải L p90−p10 < 0,8 lần lúc đầu. |
+| `skin_clipped` | Tham khảo | Tỉ lệ pixel da L > 97 tăng > 0,5 điểm phần trăm. |
+| `skin_smooth` | Tham khảo | Texture/Clarity < −30 trên da, toàn ảnh hoặc mask xác định chồng da. |
+| `skin_warmth` | Tham khảo | Δb* da / Δb* cảnh ngoài 0,1–0,45 khi \|Δb* cảnh\| ≥ 2. |
+| `neutral_cast` | Tham khảo | Độ lớn mean Δab vùng trung tính > 6; loại vùng đã duyệt đổi màu khi có `exclude`. |
+| `subject_softer` | Tham khảo | Tương phản cục bộ chủ thể giảm > 15% (tỉ lệ < 0,85). |
 
 ## Lỗi và cách xử lý
 

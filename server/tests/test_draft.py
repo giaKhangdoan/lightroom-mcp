@@ -252,6 +252,68 @@ def test_draft_failure_rolls_back_and_allows_retry(backend, monkeypatch, tmp_pat
     asyncio.run(check())
 
 
+def test_qc_failure_after_kept_draft_rolls_back_and_allows_retry(
+        backend, monkeypatch, tmp_path, toy_gains):
+    import copy
+
+    async def check():
+        backend.is_raw = False
+        original = copy.deepcopy(backend.settings)
+        monkeypatch.setattr(app, 'bridge', Bridge(backend.path))
+        reference = tmp_path / 'ref.jpg'
+        Image.new('RGB', (256, 256), (180, 130, 90)).save(reference)
+        try:
+            assert isinstance(await app.style_compare(str(reference)), list)
+            before = copy.deepcopy(backend.settings)
+            path, data = session.latest_style_open(backend.catalog_path, 'photo-1')
+            written = list(data['written_keys'])
+            round_before = data['style']['round']
+            history_before = copy.deepcopy(data['style']['rounds'])
+            proposed = before['IncrementalTemperature'] + 5
+            monkeypatch.setattr(app, 'draft_settings', lambda *args: {'IncrementalTemperature': proposed})
+            monkeypatch.setattr(app, 'draft_tone_hsl', lambda *args: {})
+
+            def force_improvement():
+                distances, errors = iter([2., 1.]), iter([2., 1.])
+                monkeypatch.setattr(app, 'style_differences', lambda *args: ({}, next(distances)))
+                monkeypatch.setattr(app.target, 'chroma_delta_e', lambda *args: {'all': next(errors)})
+
+            real_qc = app.style_qc
+            qc_calls = 0
+
+            def fail_first_qc(*args, **kwargs):
+                nonlocal qc_calls
+                qc_calls += 1
+                if qc_calls == 1:
+                    raise ValueError('Injected QC failure after draft render')
+                return real_qc(*args, **kwargs)
+
+            monkeypatch.setattr(app, 'style_qc', fail_first_qc)
+            force_improvement()
+            failed = await app.style_draft()
+            assert failed.get('error', {}).get('code') == 'INTERNAL_ERROR', failed
+            assert 'Injected QC failure' in failed['error']['message'] and qc_calls == 1
+            assert backend.settings == before
+            _, saved = session.latest_style_open(backend.catalog_path, 'photo-1')
+            assert saved['written_keys'] == written
+            assert saved['last_written_settings'] == before
+            assert saved['style']['round'] == round_before
+            assert saved['style']['rounds'] == history_before
+            assert 'draft_stage' not in saved['style']
+
+            monkeypatch.setattr(app, 'style_qc', real_qc)
+            force_improvement()
+            retried = await app.style_draft()
+            assert retried.get('kept') is True and 'qc' in retried, retried
+            reverted = await app.revert_last(confirm=True)
+            assert reverted['restored'] == reverted['masks_restored'] == '100%'
+            assert {key: backend.settings.get(key) for key in original} == original
+            assert not backend.settings.get('MaskGroupBasedCorrections')
+        finally:
+            await app.bridge.close()
+    asyncio.run(check())
+
+
 def test_draft_refuses_after_unseen_edit_and_reports_skipped(backend, monkeypatch, tmp_path):
     gains = json.loads((Path(__file__).parent / 'data' / 'gains-toy.json').read_text(encoding='utf-8'))
     gains['process_version'] = '15.4'

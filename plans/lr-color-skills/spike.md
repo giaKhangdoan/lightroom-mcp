@@ -327,3 +327,76 @@ không nới assertion.
 Đủ **4/4 acceptance phase 24**: hồi quy đỏ→xanh, full suite 474 passed, bỏ all_ref khi có
 bản đồ vùng mẫu, smoke da + hoàn tác 100%. Không sửa Lua/thêm dependency; plugin giữ 0.5.19.
 Phase 25a tiếp theo, chưa bắt đầu.
+
+## Phase 25a — QC da/chủ thể và replay S7 (2026-12-01, passing)
+
+- Đã đọc AGENTS.md/phase/spec/Session Notes; phase24 passing. Người dùng yêu cầu push:
+  master `1bcbaad..3652bbb` đã lên origin; chỉ dùng mạng cho git push được chỉ định.
+- Người dùng **duyệt 2026-12-01** cập nhật cổng S7 p2 sang `skin_yellow` +
+  `skin_desaturated` theo dữ liệu thực. Không chỉnh ngưỡng để ép hồng/bệch: giữ nguyên
+  định nghĩa `skin_pink`/`skin_pale` và test tổng hợp. Cập nhật đã ghi trong file phase.
+- Mask QC đóng băng ở vòng 0: da trong Subject co 2 px, trung tính và cảnh; thiếu Subject
+  dùng thành phần da lớn nhất có tâm trong 60% giữa ảnh. Mask fallback/không da bật
+  `skin_qc_unavailable`; `skin_check` ≥20 ký tự chỉ gỡ riêng cờ này cho vòng đang đo.
+- Mỗi history gồm `qc_blocking`/`qc_advisory`; `best_round` chỉ chọn vòng được QC đo và
+  không còn cờ chặn. Cờ legacy skin_ok vẫn là số đo tương thích, không thêm cổng ngoài 5 cờ.
+  `lr_set_settings` trả skin_risky_keys + hint, không chặn D6. Draft cũng ghi QC vào history.
+- QC thuần chạy đúng định nghĩa tương đối; giữ subject_darker >3 L, subject_softer <0,85
+  như code cũ và chốt spec. `_skin_smooth` dùng global hoặc mask xác định chồng da
+  (alpha trực tiếp/Subject/People da); không suy coverage cho Brush/Gradient không có alpha.
+- Hồi quy/coverage đầu: các ngưỡng bật/tắt và baseline h40 giữ40 đều xanh; integration/CLI
+  chưa có thì **14 failed, 82 passed, 2 skipped (19,86 s)**. Test cũ best_round chỉ đổi
+  đầu vào mock skin_ok→qc_flags, giữ nguyên assertion vòng tốt nhất/plateau.
+- Hiệu năng 1024: bản đầu ~177–187 ms vượt 150 ms. Profile cho thấy gather mảng N×2
+  ở mean shift tốn ~90 ms; thay bằng tổng có where trên từng kênh, không đổi phép đo.
+  Sau tối ưu median **119,39 ms** (5 mẫu: 119,39; 118,81; 115,39; 120,23; 119,64).
+  Không thêm cache/abstraction hay nới ngưỡng.
+- JSON stress dùng 24 HSL + Vibrance thực: normal **1.928 ký tự**, đủ 25 caps;
+  nhiều cờ **2.072 ký tự** gây test đỏ (3,44 s). Khi cần, chỉ rút gọn caps/outlier/zones
+  tùy chọn và ghi *_omitted, giữ đầy đủ QC/cờ/counter và guard ghi. Test sau sửa xanh.
+- Review phát hiện QC của draft ở ngoài transaction: fake ép kept rồi QC ValueError
+  vẫn giữ Temp 0→5/8, draft_stage còn. Hồi quy đỏ **1 failed (3,13 s)**.
+  Đã chuyển QC và số đo hue vào try/rollback trước tăng vòng; test kiểm exact settings,
+  journal/round/history không đổi, gỡ draft_stage, retry QC thật và revert100% đều xanh.
+- Lượt full suite đầu chủ động dừng sau phát hiện đường rollback này, không tính là nghiệm thu.
+  Focused cuối **153 passed, 4 skipped (81,68 s)**; review lại **APPROVED 10/10**.
+  Full suite trên source cuối đã hoàn tất; kết quả nghiệm thu cuối ở dưới.
+
+### Phát lại dữ liệu thật S7, không gọi Lightroom
+
+Lệnh `.venv\Scripts\python.exe eval/run_eval.py qc-replay` đã chạy trên p1/p2/p3 và ghi bảng
+`Phase 25a — QC replay S7` vào eval/results.md. Không sửa ảnh/catalog/threshold/ref_pairs.
+
+| cặp | da px | L đầu→cuối | C đầu→cuối | h đầu→cuối | chặn | tham khảo |
+|---|---|---|---|---|---|---|
+| p1 | 833 | 69,69→74,06 | 24,66→21,40 | 59,71→60,75 | skin_pale | neutral_cast |
+| p2 | 618 | 58,87→54,56 | 20,48→10,90 | 53,08→63,67 | skin_yellow | neutral_cast, skin_desaturated |
+| p3 | 5.873 | 72,76→72,79 | 17,91→18,92 | 54,53→56,54 | — | neutral_cast |
+
+Hue là median góc unwrap quanh baseline, khác median tuyến tính sơ bộ p2 64,60°;
+không đổi định nghĩa/hằng số cờ. Fixture p2 tổng hợp kiểm L+6/C−25%/h50→41;
+ràng buộc a*+5 bị bỏ vì không thể đồng thời đúng theo a*=Ccos(h), đã giải thích trong phase.
+
+Codex đã xem ba composite `eval/out/qc-replay/p{1,2,3}.jpg`: baseline S7 bên trái,
+vòng cuối **phase22 cũ** bên phải. P1 sáng/nhạt hơn; p2 chủ thể/áo và cảnh mất sắc rõ;
+p3 đổi ít. Đây là đánh giá QC trên ảnh đã lưu, không phải kết quả chỉnh mới của phase25a.
+Ảnh được sinh cục bộ, git-ignored; mắt người dùng vẫn là thước đo cuối ở phase33.
+
+### Nghiệm thu cuối phase 25a (2026-12-01)
+
+- Full suite trên source cuối: **543 passed, 29 skipped, 2 deselected, 7 xfailed,
+  3 warning DFO-LS có sẵn (462,25 s)**. Không có test thất bại hay tốc độ trượt;
+  các lượt RED và lượt full cũ chủ động dừng ở trên là lịch sử phát triển, không phải kết quả cuối.
+- Focused cuối **153 passed, 4 skipped (81,68 s)**, gồm hồi quy transaction QC/draft:
+  error khôi phục exact settings, journal và history/round; gỡ draft_stage; retry QC thật
+  thành công và revert100%. Review lại aggregate **APPROVED 10/10**.
+- QC1024 median **119,39 ms** ≤150 ms; JSON vòng≥1 ≤2.000 ký tự trong ca stress,
+  ưu tiên đủ QC/cờ/counter và chỉ lược bớt gợi ý tùy chọn khi cần. Không nới assertion.
+- S7 đạt tiêu chí **người dùng đã duyệt**: p2 skin_yellow + skin_desaturated, p1 không skin_pink.
+  Ngưỡng hồng/bệch giữ nguyên và được kiểm bằng fixture tổng hợp; không ép ngưỡng theo S7.
+  Ngưỡng subject_darker >3 L, subject_softer giảm>15% đã chốt trong spec.
+- Đã xem đủ composite baseline/vòng cuối phase22 p1/p2/p3 và ghi bảng replay eval/results.md.
+  **Không gọi Lightroom thật, không chỉnh ảnh mới**, không sửa hằng số theo p3 hay các cặp score.
+- Đủ **4/4 acceptance**; phase25a passing. Phase25b chưa bắt đầu. Source server đổi nên
+  người dùng cần thoát hẳn app Codex rồi mở lại trước khi dùng tool mới; plugin vẫn0.5.19.
+  Chốt một commit cho phase; push theo yêu cầu đã có trong lượt này.
