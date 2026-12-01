@@ -167,3 +167,35 @@ không cập nhật điểm p5 của phase 22 và không chỉnh hằng số tr�
 Phase 23b đạt cổng LR thật. Chi tiết nguyên nhân, hồi quy đỏ→xanh và test offline trong
 `plans/lr-color-skills/spike.md`; full suite trước có một ca tốc độ trượt rồi xanh khi chạy riêng,
 giữ nguyên ngưỡng; lượt focused cuối **68 passed (7,43 s)**. Review aggregate **10/10**.
+
+### Phase 24 — Target/draft scope, smoke d14_1 (2026-12-01)
+
+Người dùng chạy `test_real_draft` trên LrC 13.0.1, catalog thử, d14_1.jpg và ảnh mẫu 14.jpg;
+plugin giữ 0.5.19 vì phase này chỉ sửa server. Kết quả **1 passed, 17 deselected (44,61 s)**.
+Draft được giữ (`draft_kept`), chạy **2,312 s**.
+
+| Phép đo | Trước → sau / kết quả |
+|---|---|
+| `zone_distance` | 2,66355 → 1,53254 |
+| Chroma ΔE toàn ảnh so với ảnh đích | 2,40823 → 1,84769 |
+| Chroma ΔE chủ thể | 1,82243 → 1,74726 |
+| Chroma ΔE nền | 2,47849 → 1,85973 |
+| Mask da đóng băng trong Subject | 4.083 pixel |
+| Median thay đổi chroma da theo pixel | +10,19105% (ngưỡng ≥ −10%) |
+| Median thay đổi hue da theo góc vòng | +1,52361° (ngưỡng trị tuyệt đối ≤ 3°) |
+| Hoàn tác settings / masks | 100% / 100%, differences và mask_differences rỗng |
+| Selection / readback baseline | `selection_ok=true`, `exact=true` |
+
+Draft chỉ ghi `SplitToningShadowSaturation=8`, `SplitToningShadowHue=186` và
+`ToneCurvePV2012=[0,3,34,32,101,90,205,210,255,255]`. Tám key highlight/midtone grading
+và HSL đỏ/cam/vàng bị bỏ với lý do `skin_risky`; không ghi các key này lên ảnh.
+
+Người dùng: **“tôi thấy da vẫn giữ gốc chưa chỉnh nhiều”**. Codex đã xem composite
+`spike/out/lr-color/phase24/composite.jpg` (**trước draft | sau draft | ảnh đích**):
+da giữ sắc độ gần gốc, phần bóng/không khí đổi nhẹ, phù hợp nhận xét người dùng và số đo.
+Các ảnh before.png/after.png cùng metrics.json lưu cạnh composite, đều git-ignored.
+
+Phase 24 đạt đủ 4/4 acceptance. Test offline: focused target/draft **32 passed, 1 skipped**;
+full suite **474 passed, 29 skipped, 2 deselected, 7 xfailed (439,13 s)**, không có fail.
+Review **10/10**. Không dùng smoke này để chấm E2E chép phong cách hoàn chỉnh:
+phép ghép màu nền toàn vùng vẫn dành cho phase 26b; không sửa cặp score hay hằng số.

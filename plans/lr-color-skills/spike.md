@@ -228,3 +228,102 @@ Người dùng chủ động chạy `pytest server/tests/test_region_render.py -
   ba ranh giới timestamp, lifecycle hoàn tác và test tốc độ analyze. Full suite trước đó vẫn
   được ghi đúng là 455 passed/1 fail tốc độ; lượt riêng xanh, không nới ngưỡng.
 - Đủ ba acceptance phase 23b; đánh dấu hoàn tất. Phase 24 chưa bắt đầu.
+
+## Phase 24 — Target/draft scope (2026-12-01, passing)
+
+D1 đã duyệt 2026-11-29; spec đưa thuật toán ảnh đích/bản nháp vào phạm vi. Phase 23b
+passing ở commit `58d831e`. Không sửa Lua, không thêm dependency, không đổi hằng số theo cặp score.
+
+- `target.py`: khi có bản đồ vùng mẫu, ô mẫu dưới MIN_PIXELS/MIN_AREA không đóng góp chuyển a*b*;
+  vùng mẫu thiếu không đóng góp đổi L. Metadata `fallback` đổi thành `skipped`.
+  `all_ref` chỉ được tính/dùng khi `ref_regions is None`, giữ nguyên nhánh không có bản đồ vùng mẫu.
+- Hồi quy ô subject:highlight (fixture 180×180) đo code cũ max |Δab| **14,23024947**;
+  sau sửa <0,01 và có `subject:highlight` trong skipped. Vùng mẫu thiếu toàn bộ giữ L/a*b*.
+- Test mốc nền vàng 70% vẫn cho median Δb* **23,81060368** (>5), ghi rõ xử lý ở phase 26b;
+  phase 24 không sửa phép ghép nền↔nền MKL theo toàn vùng.
+- `SKIN_RISKY_KEYS` ở match.py dùng chung cho phase sau. `style_draft` lọc proposal kết hợp
+  trước check_steps, ngân sách 25 key và journal: Midtone/Highlight/Global grading,
+  SplitToningHighlight, HSL Red/Orange/Yellow, Red Calibration; skipped lý do `skin_risky`.
+  Ảnh không da giữ hành vi cũ. WB incremental Temp/Tint trần ±8 so với hiện tại;
+  Temperature RAW Kelvin giữ chính sách cũ vì cổng này áp dụng đơn vị incremental.
+- Test WB có origin phần lẻ bắt lỗi bridge làm tròn vượt ±8: biên đã được làm tròn vào
+  trong lưới min/step trước khi ghi; kiểm cả proposal, lệnh set_settings và readback.
+- RED trước sửa: **9 failed, 3 passed (9,06 s)**; riêng WB quantization RED
+  **2 failed (4,55 s)**. GREEN focused target/draft: **32 passed, 1 skipped (24,52 s)**.
+  Bao phủ MIN_PIXELS 1999/2000, MIN_AREA 3199/3200, ref_regions=None, có/không da,
+  proposal >25 trước lọc, draft rỗng sau lọc, WB ±/phần lẻ, rollback/revert cũ.
+- Assertion cũ giữ nguyên; chỉ đổi tên metadata assertion `fallback`→`skipped` đúng D1.
+  README cập nhật hợp đồng đầu ra và giới hạn draft; test_readme **6 passed (1,28 s)**.
+  Review aggregate **APPROVED 10/10**. Full suite và smoke LR đều đã đạt;
+  số đo chốt ở các mục cuối phase 24 bên dưới.
+
+### Hướng dẫn smoke phase 24 trên Lightroom thật (đã chạy ngày 2026-12-01)
+
+1. **Thoát hẳn app Codex rồi mở lại** để dùng server mới. Không sửa plugin Lua trong phase này;
+   plugin vẫn 0.5.19. Mở catalog thử `E:\lr-test\StyleMatchTest\StyleMatchTest.lrcat`,
+   tắt XMP auto-write và chọn duy nhất `d14_1.jpg` trong Develop. Ảnh mẫu là
+   `E:\lr-test\refs\14.jpg`. Kết thúc phiên style đang mở trước khi chạy test.
+2. Test dưới đây được người dùng chủ động bật ghi và hoàn tác. Nó tạo snapshot dự phòng,
+   chạy vòng 0 + draft, đo da trên mask đóng băng và **dừng để nhìn ảnh trước khi revert**.
+   Không thao tác Lightroom khi test đang tính toán.
+
+   ```powershell
+   Set-Location E:\lightroom-mcp
+   $env:PYTHONUTF8='1'
+   $env:LRSM_TEST_ALLOW_WRITES='1'
+   $env:LRSM_REF_DIR='E:\lr-test\refs'
+   .venv\Scripts\python.exe -m pytest server/tests/test_draft.py -m lr -q -s -p no:faulthandler
+   ```
+
+3. Khi test dừng hỏi, xem `spike/out/lr-color/phase24/composite.jpg`:
+   **trước draft | sau draft | ảnh đích**. So da ở `before.png`, `after.png` và Lightroom:
+   có đổi màu thấy được, vàng/hồng/bệch thêm không. Không chỉnh slider hoặc đổi ảnh.
+   Nhấn Enter trong PowerShell để test tự gọi `revert_last` cho phiên vừa tạo.
+4. Mong đợi `1 passed`, `skin_chroma_pct >= -10`, `abs(skin_hue_delta) <= 3`,
+   revert settings/masks 100%, `selection_ok=true exact=true`; ảnh chọn vẫn d14_1.
+   Gửi toàn bộ output, `phase24/metrics.json`, nhận xét mắt về da và xác nhận ảnh chọn.
+   Composite lưu cục bộ để Codex xem khi nhận kết quả.
+5. Nếu lỗi, test vẫn thử khôi phục snapshot và giữ kết quả fail; nếu không khôi phục được,
+   dừng, không chỉnh tiếp và báo output. Snapshot dự phòng bắt đầu `Phase 24 draft safety`.
+
+Cổng trên đã được người dùng chạy và gửi số đo/đánh giá mắt; kết quả chốt ở mục nghiệm thu dưới đây.
+
+### Kiểm tra offline cuối phase 24 (2026-12-01, trước nghiệm thu LR)
+
+- Full suite `.venv\Scripts\python.exe -m pytest server/tests spike -q -p no:faulthandler`:
+  **474 passed, 29 skipped, 2 deselected, 7 xfailed, 3 warnings (439,13 s)**.
+  Ba warning DFO-LS `maxfun <= npt` ở test_session có sẵn; không có test thất bại
+  hay ca tốc độ trượt, không đổi ngưỡng/assertion để lấy xanh.
+- Tại thời điểm kết thúc kiểm tra offline, ba acceptance đã kiểm; cổng LR da và hoàn tác
+  còn chờ người dùng. Sau đó người dùng đã chạy smoke; kết quả và composite ở mục kế tiếp.
+
+### Nghiệm thu LR thật và chốt phase 24 (2026-12-01)
+
+Người dùng chủ động chạy `pytest server/tests/test_draft.py -m lr -q -s -p no:faulthandler`
+trên d14_1, catalog thử; kết quả **1 passed, 17 deselected in 44.61s**.
+
+| Phép đo | Kết quả |
+|---|---|
+| Draft | 2,312 s; `kept=true`, `status=draft_kept` |
+| Settings đã ghi | `SplitToningShadowSaturation=8`, `SplitToningShadowHue=186`, `ToneCurvePV2012` |
+| Key rủi ro bị bỏ | 8 key với lý do `skin_risky`; không có key rủi ro trong settings |
+| Vùng da đóng băng trong Subject | 4.083 pixel |
+| Median ΔC da | +10,191047668% (cổng ≥ −10%: đạt) |
+| Median circular Δh da | +1,523605347° (cổng |Δh| ≤ 3°: đạt) |
+| `zone_distance` | 2,663550695 → 1,532543050 |
+| `chroma_de.all` | 2,408229861 → 1,847685672 |
+| `revert_last` | settings 100%, masks 100%; `differences=[]`, `mask_differences=[]` |
+| Selection/readback | `selection_ok=true`, `exact=true` |
+
+Người dùng nhận xét: **“tôi thấy da vẫn giữ gốc chưa chỉnh nhiều”**. Composite
+`spike/out/lr-color/phase24/composite.jpg` đã được xem: đủ trước draft/sau draft/ảnh đích,
+da giữ sắc độ gần gốc; bóng và đường cong tông thay đổi nhẹ. Metrics gốc được đọc tại
+`spike/out/lr-color/phase24/metrics.json`. Đây là nghiệm thu an toàn draft, không chấm thay
+kết quả xử lý ám màu nền của phase 26b.
+
+Kiểm tra tập trung trước chốt (target/draft/README): **38 passed, 1 skipped (34,52 s)**,
+không nới assertion.
+
+Đủ **4/4 acceptance phase 24**: hồi quy đỏ→xanh, full suite 474 passed, bỏ all_ref khi có
+bản đồ vùng mẫu, smoke da + hoàn tác 100%. Không sửa Lua/thêm dependency; plugin giữ 0.5.19.
+Phase 25a tiếp theo, chưa bắt đầu.

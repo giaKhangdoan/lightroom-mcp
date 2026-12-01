@@ -232,8 +232,8 @@
   {
     "id": "phase-24-target-draft-scope",
     "title": "Phase 24 — Ảnh đích không kéo trung vị, bản nháp không chạm da",
-    "status": "not_started",
-    "evidence": "",
+    "status": "passing",
+    "evidence": "2026-12-01 LrC 13.0.1 d14_1: draft kept in 2.312 s, 4083 frozen skin pixels, median chroma +10.191%/hue +1.524 deg, revert settings+masks 100% exact selection/readback; user sees skin close to original; LR 1 passed (44.61 s), full suite 474 passed, review 10/10.",
     "user_visible_behavior": "",
     "verification_command": "Acceptance criteria trong plans/lr-color-skills/phase-24-target-draft-scope.md",
     "notes": "Covers stories: ",

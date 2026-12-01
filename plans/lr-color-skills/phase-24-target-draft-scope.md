@@ -1,6 +1,6 @@
 # Phase 24 — Bỏ fallback `all_ref`, bản nháp không chạm da
 
-**Cần người dùng:** quyết định **D1** trước khi cook (sửa dòng Out of Scope của spec); smoke `-m lr` một lần.
+**Cần người dùng:** D1 đã duyệt 2026-11-29; smoke LR thật đã đạt ngày 2026-12-01.
 
 ## Objective
 
@@ -12,7 +12,7 @@ US "so từng chi tiết" (P1), US "da tự nhiên" (P1); FR-12, FR-13.
 
 ## Việc người dùng phải làm
 
-- Trả lời D1 (đồng ý/không) — ghi vào `plan.md` mục "Cần người dùng duyệt" và sửa dòng Out of Scope của `spec.md` nếu đồng ý.
+- D1 đã duyệt trong plan/spec; không cần hỏi lại. Chạy smoke LR dưới đây sau khi restart app Codex.
 - Smoke: chọn d14_1, chạy `pytest server/tests/test_draft.py -m lr -q`; nhìn ảnh sau bản nháp: da không đổi màu thấy được so với trước.
 
 ## Tasks
@@ -42,12 +42,43 @@ Quyết định D1. Không phụ thuộc phase khác.
 
 ## Acceptance criteria
 
-- [ ] `pytest server/tests/test_target.py server/tests/test_draft.py -q` xanh, gồm test ô `subject:highlight`, test mốc "tường vàng", test `SKIN_RISKY_KEYS`.
-- [ ] `pytest server/tests -q` toàn bộ fake xanh.
-- [ ] Không còn `all_ref` được dùng khi `ref_regions` có giá trị (đọc code + test).
-- [ ] `-m lr` trên d14_1: da ΔC ≥ −10%, |Δh| ≤ 3°, `revert_last` 100%.
+- [x] `pytest server/tests/test_target.py server/tests/test_draft.py -q` xanh, gồm test ô `subject:highlight`, test mốc "tường vàng", test `SKIN_RISKY_KEYS`.
+- [x] `pytest server/tests -q` toàn bộ fake xanh.
+- [x] Không còn `all_ref` được dùng khi `ref_regions` có giá trị (đọc code + test).
+- [x] `-m lr` trên d14_1: da ΔC ≥ −10%, |Δh| ≤ 3°, `revert_last` 100%.
 
 ## Risks / open questions
 
 - Phase này một mình **không** chữa ám màu chủ đạo trên nền (test mốc ghi rõ); phải có 26b.
 - `zone_distance` đổi số; `best_round` so trong cùng phiên nên không ảnh hưởng.
+
+## Bằng chứng triển khai (2026-12-01)
+
+- D1 đã duyệt, phase 23b passing ở `58d831e`; sửa theo cấu trúc target.py/match.py/style_draft,
+  không sửa Lua hay thêm dependency.
+- Hồi quy code cũ: 9 failed/3 passed; riêng WB bridge quantization 2 failed. Sau sửa:
+  test_target + test_draft **32 passed, 1 skipped (24,52 s)**; test_readme **6 passed**.
+- Full suite server/tests + spike: **474 passed, 29 skipped, 2 deselected, 7 xfailed,
+  3 warning DFO-LS (439,13 s)**; không có test tốc độ trượt, không nới assertion.
+- `fallback`→`skipped` là thay đổi metadata đã duyệt; assertion cũ khác giữ nguyên.
+  Mốc tường vàng vẫn Δb*=23,81060368, có chủ ý dành cho phase 26b.
+- Review aggregate **APPROVED 10/10**. Smoke LR đã đạt: số đo và nhận xét mắt ở dưới;
+  phase đủ 4/4 acceptance. Không sửa Lua hay thêm dependency, plugin giữ 0.5.19.
+
+## Nghiệm thu LR thật và chốt phase 24 (2026-12-01)
+
+- Người dùng chạy `test_real_draft` trên d14_1: **1 passed, 17 deselected (44,61 s)**.
+  Draft **2,312 s**, `kept=true`; chỉ ghi Shadow Saturation/Hue và Tone Curve,
+  tám key rủi ro da trả `skin_risky`.
+- Mask da trong Subject đóng băng **4.083 pixel**: median ΔC **+10,1910%** (≥ −10%),
+  median circular Δh **+1,5236°** (|Δh| ≤ 3°). `zone_distance` 2,66355→1,53254;
+  `chroma_de.all` 2,40823→1,84769.
+- `revert_last` settings/masks **100%**, hai danh sách differences rỗng;
+  `selection_ok=true exact=true`.
+- Người dùng: **“tôi thấy da vẫn giữ gốc chưa chỉnh nhiều”**. Composite
+  `spike/out/lr-color/phase24/composite.jpg` đã được xem: trước draft/sau draft/ảnh đích,
+  da gần gốc; thay đổi bản nháp chủ yếu ở bóng và đường cong tông. Không dùng lượt này
+  để kết luận đã xử lý ám màu nền theo từng chi tiết; phần đó vẫn ở phase 26b.
+- Kiểm tra trước chốt (target/draft/README): **38 passed, 1 skipped (34,52 s)**,
+  giữ nguyên assertion; lượt LR thật do người dùng chạy như trên.
+- Đủ 4/4 acceptance; phase 25a là bước kế tiếp, chưa bắt đầu.

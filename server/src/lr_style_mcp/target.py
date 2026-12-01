@@ -60,22 +60,23 @@ def build_target(cur_lab, ref_lab, cur_regions, ref_regions, strength=STRENGTH, 
     ra = ref_lab[::rs, ::rs, 1:3].reshape(-1, 2)
     mapped = np.zeros_like(ca, dtype=float)
     skin = _skin(cur_lab).ravel()
-    fallback, singular_values = [], {}
-    all_ref = [_stats(ra, rz[::rs, ::rs, i], rb) for i in range(3)]
+    skipped, singular_values = [], {}
+    all_ref = [_stats(ra, rz[::rs, ::rs, i], rb) for i in range(3)] if ref_regions is None else None
     for name, region in cr.items():
         for i, zone in enumerate(ZONES):
             weight = region * cz[..., i]
             if float(weight.sum()) < 1e-10:
                 continue
-            mc, cc = _stats(sampled_ca, weight[::cs, ::cs], cb)
             ref_weight = rr.get(name, np.zeros(ref_lab.shape[:2])) * rz[..., i]
             minimum = max(MIN_PIXELS, MIN_AREA * ref_lab.shape[0] * ref_lab.shape[1])
-            if ref_regions is None or ref_weight.sum() < minimum:
+            if ref_regions is None:
                 mr, rc = all_ref[i]
-                if ref_regions is not None:
-                    fallback.append(f'{name}:{zone}')
+            elif ref_weight.sum() < minimum:
+                skipped.append(f'{name}:{zone}')
+                continue
             else:
                 mr, rc = _stats(ra, ref_weight[::rs, ::rs], rb)
+            mc, cc = _stats(sampled_ca, weight[::cs, ::cs], cb)
             delta = mr - mc
             length = np.linalg.norm(delta)
             if length > 25:
@@ -121,8 +122,10 @@ def build_target(cur_lab, ref_lab, cur_regions, ref_regions, strength=STRENGTH, 
         if weight.sum() < 1e-10:
             continue
         rw = rr.get(name, np.zeros(ref_lab.shape[:2]))
-        if ref_regions is None or rw.sum() < max(MIN_PIXELS, MIN_AREA * ref_lab.shape[0] * ref_lab.shape[1]):
+        if ref_regions is None:
             rw = np.ones(ref_lab.shape[:2])
+        elif rw.sum() < max(MIN_PIXELS, MIN_AREA * ref_lab.shape[0] * ref_lab.shape[1]):
+            continue
         before = distribution(cur_lab[..., 0], weight, cur_order)
         if same_light and np.array_equal(weight, rw):
             quantiles[name] = {'before': before[[2, 25, 50, 75, 98]].tolist()}
@@ -150,7 +153,7 @@ def build_target(cur_lab, ref_lab, cur_regions, ref_regions, strength=STRENGTH, 
                                           srgb_to_lab(np.clip(raw[candidates], 0, 1))) > 2
     return target, {'l_quantiles': quantiles,
                     'chroma_strength': {k: strength * (.6 if k == 'subject' else 1) for k in cr},
-                    'clipped_pct': float(clipped.mean() * 100), 'fallback': fallback,
+                    'clipped_pct': float(clipped.mean() * 100), 'skipped': skipped,
                     'singular_values': singular_values,
                     'skin_hue_before': float(np.degrees(old_h[skin]).mean() % 360) if skin.any() else None,
                     'skin_hue_after': (float(np.degrees(guarded_h[skin]).mean() % 360)

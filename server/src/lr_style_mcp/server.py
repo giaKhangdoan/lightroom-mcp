@@ -25,7 +25,7 @@ from .bridge import Bridge, BridgeError
 from .fingerprint import analyze, hints, L_BINS
 from .imaging import (ReferenceImageError, compose_side_by_side, compose_panels, load_image, read_crs_xmp,
                       srgb_to_lab, lab_to_srgb)
-from .match import match, load_gains, match_params, draft_settings, draft_tone_hsl
+from .match import match, load_gains, match_params, draft_settings, draft_tone_hsl, SKIN_RISKY_KEYS
 from scipy.ndimage import laplace
 from . import session, refs, style, target
 
@@ -1452,7 +1452,7 @@ async def delete_region_masks(photo, path, data, deleted):
 
 def compact_target_info(info):
     """Round 0 output is read by Codex: keep it small (no singular values)."""
-    return {'fallback': info['fallback'], 'clipped_pct': round(info['clipped_pct'], 1),
+    return {'skipped': info['skipped'], 'clipped_pct': round(info['clipped_pct'], 1),
             'chroma_strength': info['chroma_strength'],
             'l_quantiles': {k: {kk: [round(x, 1) for x in vv] for kk, vv in v.items()}
                             for k, v in info['l_quantiles'].items()}}
@@ -1775,7 +1775,7 @@ async def style_compare(reference_path: str, regions: list[str] = ['subject'], d
 
 @server.tool()
 async def style_draft() -> dict:
-    """Apply one bounded WB, grading, curve and HSL draft toward the frozen style target."""
+    """Apply one bounded draft toward the frozen target, skipping risky color keys when skin is present."""
     if operation_lock.locked() or pending_render is not None:
         return error(BridgeError('BUSY'))
     render_path = None
@@ -1821,6 +1821,20 @@ async def style_draft() -> dict:
             kind = 'raw' if photo['is_raw'] else 'non-raw'
             values = draft_settings(delta, gains, bridge.keys, current, kind, bin_weights)
             values.update(draft_tone_hsl(cur_lab, goal, bridge.keys, current, state.get('brightness', 'keep')))
+            section = gains.get('raw' if photo['is_raw'] else 'non_raw', gains.get('sliders', {}))
+            skipped = {key: 'in_session' for key, entry in section.items() if entry.get('in_session')}
+            if state.get('skin_start') is not None:
+                for key in values.keys() & SKIN_RISKY_KEYS:
+                    values.pop(key)
+                    skipped[key] = 'skin_risky'
+                for key in ('IncrementalTemperature', 'IncrementalTint'):
+                    if key in values:
+                        item = bridge.keys['keys'][key]
+                        origin = current.get(key, item['default'])
+                        # Round bounds inward so bridge quantization cannot exceed the skin limit.
+                        low = item['min'] + math.ceil((origin - 8 - item['min']) / item['step']) * item['step']
+                        high = item['min'] + math.floor((origin + 8 - item['min']) / item['step']) * item['step']
+                        values[key] = float(np.clip(values[key], max(item['min'], low), min(item['max'], high)))
             try:
                 check_steps(data, values, current)
             except BridgeError as exc:
@@ -1829,8 +1843,6 @@ async def style_draft() -> dict:
                 for key, (low, high) in exc.details['allowed'].items():
                     value = float(np.clip(values[key], low, high))
                     values[key] = value % 360 if grade_saturation_key(key) else value
-            section = gains.get('raw' if photo['is_raw'] else 'non_raw', gains.get('sliders', {}))
-            skipped = {key: 'in_session' for key, entry in section.items() if entry.get('in_session')}
             if not values:
                 return {'settings': {}, 'kept': False, 'status': 'draft_empty', 'skipped': skipped}
             if len(set(data['written_keys']) | set(values)) > 25:

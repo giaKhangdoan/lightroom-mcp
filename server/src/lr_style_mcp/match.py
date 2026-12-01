@@ -18,6 +18,14 @@ from .fingerprint import DEFAULT_WEIGHTS, L_BINS, TINT_EDGE_WEIGHT_FACTOR, hints
 MATCH_PARAMS = {"global_tint_weight": 1.0, "skin_min_share": 0.02,
                 "skin_weight": 1.0, "skin_tolerance_deg": 4.0}
 
+SKIN_RISKY_KEYS = frozenset(
+    [f'ColorGrade{zone}{part}' for zone in ('Midtone', 'Highlight', 'Global')
+     for part in ('Hue', 'Sat', 'Lum')]
+    + [f'SplitToningHighlight{part}' for part in ('Hue', 'Saturation')]
+    + [f'{prefix}Adjustment{band}' for prefix in ('Hue', 'Saturation', 'Luminance')
+       for band in ('Red', 'Orange', 'Yellow')]
+    + ['RedHue', 'RedSaturation'])
+
 
 def match_params():
     # LRSM_MATCH_PARAMS is for eval/tuning only.

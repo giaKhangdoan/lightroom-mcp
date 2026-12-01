@@ -101,13 +101,18 @@ chỉ yêu cầu vùng `sky` khi cần. Bắt đầu vòng 0 mới chỉ khi ng�
   30 phút từ lần so sánh cuối; để gỡ ghim, hoàn tác khi người dùng đồng ý, đợi hết hạn, hoặc dùng
   `restart=true` để bắt đầu lại khi người dùng yêu cầu. `detail=true` trả thêm số liệu đầy đủ ở vòng 0;
   `brightness='match'` chỉ dùng khi người dùng yêu cầu.
+  `target_info.skipped` thay cho `fallback`, liệt kê ô vùng × sáng thiếu dữ liệu ở mẫu: ô đó giữ màu hiện tại;
+  vùng mẫu không đủ dữ liệu cũng giữ L hiện tại. Khi không có bản đồ vùng mẫu, vẫn dùng phân bố toàn ảnh mẫu.
+  Ghép màu nền↔nền hiện vẫn theo toàn vùng; phần này được xử lý ở phase 26b.
 - `subject_qc` reports subject median lightness shift and local contrast ratio versus round 0.
 - `style_restore_round(round)` restores the settings and masks of a measured round in the current stage.
 - `style_feedback(note, strength=None, brightness=None, confirm=false)` continues after user feedback;
   confirm manual changes before using `confirm=true`, so revert still restores the original photo.
 - `style_draft()` chạy ngay sau vòng 0 (hoặc 1) của `style_compare`: một bản nháp WB + Color Grading + Tone Curve + HSL có biên
-  từ gains, kiểm bằng một render, chỉ giữ khi `zone_distance` và `chroma_de` cùng giảm (`kept`), nếu không
-  trả về giá trị cũ. Mỗi giai đoạn chỉ một lần; `skipped` liệt kê slider cần probe trong phiên (WB của RAW).
+  từ gains, kiểm bằng một render, chỉ giữ khi đạt điều kiện cải thiện số đo (`kept`), nếu không trả về giá trị cũ.
+  Khi có da, bỏ key màu rủi ro da: Grading midtone/highlight/global, HSL đỏ/cam/vàng và Calibration đỏ;
+  WB incremental Temperature/Tint đổi tối đa ±8 so với hiện tại. Ảnh không có da giữ cách dựng nháp cũ.
+  Mỗi giai đoạn chỉ một lần; `skipped` ghi lý do `skin_risky` hoặc `in_session` (slider cần probe trong phiên).
 - Mỗi lần đánh giá tạo một bước History: một phiên `match_style` thường để lại khoảng 25 bước và một
   snapshot `StyleMatch …`. Hoàn tác mask có thể cần khôi phục snapshot trong **Develop** (nhấn D);
   kiểm tra `masks_restored` vì kết quả có thể chỉ một phần. Chỉ đồng ý `revert_last(confirm=true)`

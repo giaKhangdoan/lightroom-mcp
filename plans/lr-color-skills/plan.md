@@ -50,7 +50,7 @@ Ba luồng làm song song:
 |---|---|---|---|---|
 | `phase-23-lr-spikes` | Spike LR thật S1–S7: curve kênh trong mask, CropAngle/Upright, thời gian vòng 4–10 mask, mask môi trường một lệnh, gain local + độ phủ mask trên da, tái hiện `SELECTION_FAILED` p5, phát lại phase 22 | — | B | **Có** |
 | `phase-23b-p5-selection-fix` | Sửa gốc `SELECTION_FAILED` (p5, PNG) theo workflow `fix`; cổng: vòng 0 của p5 chạy sạch một lần | 23 (S6) | B | **Có** |
-| `phase-24-target-draft-scope` | Bỏ fallback `all_ref` (ô chủ thể thiếu); `style_draft` chỉ ghi key không rủi ro da (**chờ D1**) | D1 | A | Có (smoke) |
+| `phase-24-target-draft-scope` | Bỏ fallback `all_ref` (ô chủ thể thiếu); `style_draft` chỉ ghi key không rủi ro da (D1 đã duyệt) | D1 | A | Có (smoke) |
 | `phase-25a-qc-flags` | Mask da/trung tính đóng băng (+ mask da dự phòng khi không có Subject); cờ chặn / cờ tham khảo, tương đối với lúc đầu; `qc_blocking`; chạy trên `s7/*.npz` | 24 | A | Có (smoke) |
 | `phase-25b-photo-qc` | Tool `photo_qc` ngoài phiên style (baseline + cờ) cho `lr-photo-fix` | 25a | A | Có (smoke) |
 | `phase-26-element-split` | Tách chi tiết hai ảnh, ghép cặp, `only_ref`/`only_target`, ảnh đánh số, `sample_xy`, khoá vai trò + dải màu | 25a | A | **Có** (chấm p1, p2) |
@@ -225,24 +225,24 @@ Thứ tự gợi ý: **trước khi cook, hỏi người dùng các quyết đ�
 <!-- Updated by cook automatically — do not edit manually -->
 
 **Last active:** 2026-12-01
-**Phase in progress:** Không có; phase-23b-p5-selection-fix đã hoàn tất.
-**Status:** Phase 23b passing, đủ acceptance và bằng chứng nghiệm thu; phase 24 chưa bắt đầu.
+**Phase in progress:** Không có; phase-24-target-draft-scope đã hoàn tất.
+**Status:** Phase 24 passing, đủ 4/4 acceptance; phase 25a chưa bắt đầu.
 
 ### Decisions made this session
-- [x] `phase-23b-p5-selection-fix`: plugin 0.5.19 sửa selection khớp tạm rồi fail ngoài retry.
-  Xác nhận target/guard sau tick 0,1 s, rồi xác nhận lại sau Develop settle trong retry loop;
-  không nới timeout/guard, giữ lỗi NEEDS_DEVELOP thật. Hồi quy production Lua đỏ→xanh.
-- [x] Blocker hoàn tác timestamp trùng: ưu tiên phiên style bao trùm khi cùng clock tick (`>=`),
-  hồi quy trước/bằng/sau. Phạm vi bổ sung và lý do đã ghi ở mục Rủi ro, bằng chứng trong spike.md.
-- LR thật p5: 1 passed, 4 deselected (42,06 s), vòng 0 sạch; select 1,61 s, forced ref render 14,27 s;
-  settings/masks revert 100%, differences rỗng, selection_ok/exact true; người dùng xác nhận đúng p5.
-- Composite đã xem: ba khung mẫu/hiện tại/đích, dải màu, gamut; không chấm chất lượng phối màu ở phase này.
-- Full suite cuối: 455 passed, 1 fail tốc độ analyze (194,97 ms > 150 ms), chạy lại riêng 1 passed;
-  không nới ngưỡng. Kiểm tra trước chốt: 68 passed (7,43 s), gồm Lua, timestamp, lifecycle và tốc độ.
-- Review aggregate APPROVED 10/10. Server và plugin đổi nên cần restart cả Codex và Lightroom;
-  người dùng đã nghiệm thu bằng test độc lập trên plugin 0.5.19.
+- [x] `phase-24-target-draft-scope`: D1 đã duyệt; ô mẫu thiếu giữ a*b*/L, metadata
+  fallback→skipped; ref_regions=None giữ hành vi cũ. Mốc tường vàng vẫn dành cho phase 26b.
+- Draft có da lọc SKIN_RISKY_KEYS trước step/budget/journal; WB incremental ±8 so với hiện tại,
+  biên làm tròn vào lưới slider để bridge không vượt trần. Temperature RAW Kelvin giữ chính sách cũ.
+- Hồi quy đỏ→xanh; focused 32 passed/1 skipped (24,52 s), README 6 passed;
+  full suite 474 passed, 29 skipped, 2 deselected, 7 xfailed (439,13 s), không có test thất bại.
+  Kiểm tra trước chốt target/draft/README: 38 passed/1 skipped (34,52 s), giữ nguyên assertion.
+- LR thật d14_1: 1 passed/17 deselected (44,61 s), draft 2,312 s, kept=true.
+  Da 4.083 pixel: ΔC +10,1910%, Δh +1,5236°; settings/masks revert 100%, differences rỗng,
+  selection_ok/exact true. Người dùng thấy da vẫn giữ gốc, chưa chỉnh nhiều.
+- Composite trước/sau/đích đã xem; không kết luận chất lượng phối màu nền của phase 26b.
+  Review aggregate APPROVED 10/10. Không sửa Lua/dependency, plugin vẫn 0.5.19.
 
 ### Next immediate action
-Phase 23b được chốt trong một commit; không push. Phase tiếp theo là
-`phase-24-target-draft-scope` (chưa bắt đầu): đọc file phase, phần spec liên quan và ghi chú spike
-trước khi đặt active. Không thực thi phase 24 trong lượt chốt 23b.
+Phase 24 chốt trong một commit; không push. Phase tiếp theo là `phase-25a-qc-flags`
+(chưa bắt đầu): đọc file phase, spec liên quan, spike và Session Notes trước khi đặt active.
+Không thực thi phase 25a trong lượt chốt phase 24.
